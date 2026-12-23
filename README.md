@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Included in 0.5.1
+## Included in 0.5.2
 
 | Component | Current implementation |
 |---|---|
