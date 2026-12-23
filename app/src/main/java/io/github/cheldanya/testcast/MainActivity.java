@@ -32,6 +32,7 @@ import java.io.File;
 import androidx.core.content.FileProvider;
 
 import io.github.cheldanya.testcast.runtime.DiagnosticFileLogger;
+import io.github.cheldanya.testcast.cast.CastDeviceAuthBundle;
 
 import androidx.media3.common.Player;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -66,6 +67,8 @@ public final class MainActivity extends Activity {
     private SwitchMaterial fullLogSwitch;
     private TextView proxyInfo;
     private TextView logInfo;
+    private TextView deviceAuthStatus;
+    private static final int REQUEST_DEVICE_AUTH = 4207;
     private PlayerView playerView;
     private TextView videoPlaceholder;
     private MaterialCardView videoCard;
@@ -307,12 +310,27 @@ public final class MainActivity extends Activity {
         root.addView(restart, restartParams);
 
         TextView trustNote = text(
-                "TLS и Cast DeviceAuth используют отдельные постоянные ключи. "
-                        + "Локальный DeviceAuth остаётся самоподписанным до установки доверенной цепочки.",
+                "TLS использует локальный сертификат. Для DeviceAuth можно импортировать отдельный "
+                        + "PKCS#12 комплект: закрытый RSA-ключ, leaf-сертификат и цепочку.",
                 12, SECONDARY, false);
         LinearLayout.LayoutParams noteParams = matchWrap();
         noteParams.topMargin = dp(10);
         root.addView(trustNote, noteParams);
+
+        deviceAuthStatus = text(CastDeviceAuthBundle.status(this), 12, SECONDARY, false);
+        LinearLayout.LayoutParams authStatusParams = matchWrap();
+        authStatusParams.topMargin = dp(6);
+        root.addView(deviceAuthStatus, authStatusParams);
+
+        MaterialButton importDeviceAuth = new MaterialButton(this);
+        importDeviceAuth.setText("ИМПОРТИРОВАТЬ DEVICEAUTH (.P12 / .PFX)");
+        stylePrimaryButton(importDeviceAuth);
+        LinearLayout.LayoutParams importAuthParams = matchWrap();
+        importAuthParams.topMargin = dp(8);
+        importAuthParams.leftMargin = dp(3);
+        importAuthParams.rightMargin = dp(3);
+        root.addView(importDeviceAuth, importAuthParams);
+        importDeviceAuth.setOnClickListener(v -> openDeviceAuthPicker());
 
         castSwitch.setChecked(settings.isCastEnabled());
         dialSwitch.setChecked(settings.isDialEnabled());
@@ -489,6 +507,59 @@ public final class MainActivity extends Activity {
             outline.setStroke(dp(2), ACCENT_HIGHLIGHT);
             view.setBackground(outline);
         });
+    }
+
+    private void openDeviceAuthPicker() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        picker.addCategory(Intent.CATEGORY_OPENABLE);
+        picker.setType("application/x-pkcs12");
+        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(picker, REQUEST_DEVICE_AUTH);
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "Не удалось открыть выбор PKCS#12 файла",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_DEVICE_AUTH || resultCode != RESULT_OK
+                || data == null || data.getData() == null) return;
+
+        Uri selectedFile = data.getData();
+        EditText passwordInput = new EditText(this);
+        passwordInput.setSingleLine(true);
+        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passwordInput.setHint("Пароль PKCS#12 (если есть)");
+        styleEditText(passwordInput);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Импорт Cast DeviceAuth")
+                .setMessage("Выбери комплект PKCS#12. Приложение проверит RSA-ключ, "
+                        + "соответствие leaf-сертификату, сроки действия и подписи цепочки.")
+                .setView(passwordInput)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("ПРОВЕРИТЬ И ИМПОРТИРОВАТЬ", (dialog, which) -> {
+                    String password = passwordInput.getText().toString();
+                    try {
+                        CastDeviceAuthBundle.ImportResult result =
+                                CastDeviceAuthBundle.importFromUri(this, selectedFile, password);
+                        deviceAuthStatus.setText("DeviceAuth: " + result.summary());
+                        Toast.makeText(this, "Комплект импортирован и проверен",
+                                Toast.LENGTH_LONG).show();
+                        if (receiverService != null) receiverService.restartEnabledReceivers();
+                    } catch (Exception error) {
+                        android.util.Log.e("TestCast/DeviceAuth",
+                                "DeviceAuth import/validation failed", error);
+                        Toast.makeText(this, "Импорт отклонён: "
+                                + (error.getMessage() == null ? error.getClass().getSimpleName()
+                                : error.getMessage()), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .show();
     }
 
     private void shareDiagnosticLog() {
