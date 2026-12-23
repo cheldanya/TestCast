@@ -14,7 +14,7 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | Cast discovery | Android NSD base registration plus the four reference subtype PTR advertisements and wildcard replies to any valid _googlecast._tcp subtype browse; full Cast TXT identity |
 | Cast session routing | Bootstrap receiver ID and per-app transport ID routing |
 | Cast control | Heartbeat, connection, receiver status, launch/stop and media namespace; valid unknown app IDs use the generic `CrKey` fallback |
-| Playback | Media3 / ExoPlayer with asynchronous state callbacks, software-only decoding and container sniffing for ambiguous URLs |
+| Playback | Media3 / ExoPlayer with asynchronous state callbacks, software-first decoding with hardware fallback and container sniffing for ambiguous URLs |
 | YouTube DIAL | SSDP discovery and HTTP lifecycle on TCP/8008; forwards the complete DIAL payload and `additionalDataUrl` into an embedded YouTube TV WebView |
 | Runtime | Independent Cast / YouTube DIAL switches, foreground service, overlay-permission request and rediscovery after network-interface changes |
 | Port recovery | On bind conflicts, optional root-assisted release of TCP/8008, TCP/8009 or UDP/1900 owners limited to third-party app processes |\n| UI | Material 3 Android TV dashboard, dedicated 320×180 dp Leanback banner and refreshed adaptive launcher icon |
