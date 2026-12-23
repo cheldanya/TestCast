@@ -129,6 +129,10 @@ public final class CastTlsIdentity {
             return signer.sign();
         }
 
+        public boolean isShanocastWindowStale() {
+            return shanocast != null && shanocast.currentIndex() != shanocastWindowIndex;
+        }
+
         public byte[] createDeviceAuthResponse(byte[] challengePayload) throws Exception {
             byte[] payload = challengePayload == null ? new byte[0] : challengePayload;
             byte[] challengeBytes;
