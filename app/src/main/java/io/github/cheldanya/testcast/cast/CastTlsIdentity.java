@@ -179,7 +179,7 @@ public final class CastTlsIdentity {
             for (int i = 1; i < deviceAuthChain.size(); i++) {
                 authResponse.addBytes(3, deviceAuthChain.get(i).getEncoded());
             }
-            authResponse.addNumber(4, signatureAlgorithm);
+            authResponse.addNumber(4, shanocast != null ? 1 : signatureAlgorithm);
             // Shanocast's precomputed signatures are tied to the period's TLS
             // certificate and are only valid for nonce-less challenges.
             if (shanocast == null && nonce.length > 0) {
