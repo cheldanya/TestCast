@@ -120,7 +120,7 @@ public final class CastPlaybackActivity extends Activity {
             }
             playerView.setPlayer(player);
             playerView.requestFocus();
-            if(player.getPlaybackState()==Player.STATE_ENDED&&!isFinishing())finish();
+            if (player.getPlaybackState() == Player.STATE_ENDED) closePlaybackTask();
         }
     }
 
