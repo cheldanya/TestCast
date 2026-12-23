@@ -70,14 +70,19 @@ public class CastMediaControllerTest {
         CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
         router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
                 + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-a\\\"}\"}");
+        router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
+                + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-b\\\"}\"}");
         List<String> responses = router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.media\","
                 + "\"senderId\":\"sender-a\",\"data\":\"{\\\"type\\\":\\\"LOAD\\\","
                 + "\\\"requestId\\\":1,\\\"media\\\":{\\\"contentId\\\":\\\"https://example.test/a.mp4\\\"}}\"}");
 
         assertEquals(2, responses.size());
-        JSONObject first = new JSONObject(responses.get(0));
-        assertEquals("sender-a", first.getString("senderId"));
-        assertEquals(CastMediaController.MEDIA_NAMESPACE, first.getString("namespace"));
+        JSONObject direct = new JSONObject(responses.get(0));
+        JSONObject broadcast = new JSONObject(responses.get(1));
+        assertEquals("sender-a", direct.getString("senderId"));
+        assertEquals("sender-b", broadcast.getString("senderId"));
+        assertEquals(CastMediaController.MEDIA_NAMESPACE, direct.getString("namespace"));
+        assertEquals(CastMediaController.MEDIA_NAMESPACE, broadcast.getString("namespace"));
     }
 
     private static String loadRequest() {
