@@ -61,6 +61,12 @@ The independent implementation is licensed under MIT. Third-party dependencies r
 Alpha13 includes Cast V2 transport compatibility, playback pipeline fixes, and the refreshed Android TV launcher identity.
 
 
-## Cast DeviceAuth credential import
+## Optional Shanocast authentication profile
 
-The TV dashboard can import a PKCS#12 (`.p12` / `.pfx`) DeviceAuth bundle. The app checks that the RSA private key matches the leaf certificate, checks certificate validity dates, and verifies the signatures and issuer order in the supplied chain. The imported credential is stored in app-private storage and is used only for Cast DeviceAuth; the receiver TLS certificate remains a separate local identity. These structural checks do not establish Google Cast trust: the certificate chain must still terminate at a Cast-trusted issuer.
+The TV dashboard can optionally import the original `shanocast.patch` file. The importer extracts its DeviceAuth leaf/intermediate certificates, precomputed RSA signatures, and the matching TLS RSA key. The app reconstructs the period-specific TLS certificate and verifies that the precomputed signatures match that exact certificate before enabling the profile.
+
+Imported material is encrypted with AES-GCM using an Android Keystore key and remains in app-private storage. No certificates, signatures, or private-key bytes are embedded in the APK or committed to this repository. The import is optional; without an active imported profile the receiver keeps its local TLS/DeviceAuth fallback.
+
+The upstream Shanocast table contains fixed 256-byte signatures for two-day windows beginning 2023-08-15. It uses RSA PKCS#1 v1.5 and does not include a sender nonce in its precomputed response. Therefore the imported mode can answer only nonce-less DeviceAuth challenges using the hash algorithm verified during import. A challenge carrying `sender_nonce`, requesting another signature algorithm, or using another hash algorithm is rejected rather than answered with a mismatched signature. The table has a finite date range; outside it the app returns to the local identity.
+
+This import validates data integrity and signature-to-TLS-certificate matching. It does not imply official Google Cast certification or guarantee that every sender accepts the profile.
