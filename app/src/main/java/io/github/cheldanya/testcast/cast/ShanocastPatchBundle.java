@@ -156,7 +156,8 @@ public final class ShanocastPatchBundle {
         requireDeclaredLength(patch, "peer_key_der", tlsKeyDer.length);
 
         if (authDer.length != 943 || intermediateDer.length != 907
-                || signatures.length == 0 || signatures.length % SIGNATURE_BYTES != 0
+                || signatures.length != 203520
+                || signatures.length % SIGNATURE_BYTES != 0
                 || tlsKeyDer.length != 1190) {
             throw new IllegalArgumentException("Размеры массивов не соответствуют известному формату Shanocast");
         }
