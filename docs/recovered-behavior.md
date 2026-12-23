@@ -1,43 +1,31 @@
 # Recovered behavior inventory
 
-This note records observable architecture and behavior from the supplied APK and its decompiled inspection archive. It is a specification note, not a copy of the inspected implementation.
+This document records the protocol behavior relevant to TestCast. It is a clean-room specification note, not a copy of the inspected implementation.
+
+## Project boundary
+
+TestCast implements only:
+
+1. A Google Cast receiver.
+2. The YouTube-specific DIAL discovery and app-launch integration used alongside that receiver.
+
+The YouTube DIAL component is not a general-purpose DIAL framework. DLNA/DMR, DLNA browsing, AirPlay, SMB and other DIAL applications are outside the project scope and are not planned.
 
 ## Runtime lifecycle
 
-- A long-lived service owns receiver processes and playback-facing state.
-- The service takes Wi-Fi multicast and Wi-Fi locks while discovery/receiver components need them.
+- A long-lived Android service owns receiver processes and playback-facing state.
+- Multicast and Wi-Fi locks are held while the relevant discovery/receiver components need them.
 - Network-state changes are handled separately from the launcher activity.
-- The app has an auto-run preference and responds to boot/package-update events when enabled.
-- Protocols can be enabled and disabled independently; stopping one protocol does not require stopping every other protocol.
-- Device-name changes restart the relevant advertising/runtime components so their network identity stays consistent.
+- Device-name changes must restart the affected advertisement components so the advertised identity remains consistent.
+- Cast transport/session lifecycle and YouTube DIAL lifecycle are separate components coordinated by the runtime.
 
-## Independent receiver roles
+## Cast behavior
 
-The settings model exposes separate toggles for:
+The inspected native component contains Cast V2 message types for `CastMessage`, `AuthChallenge`, `AuthResponse` and `DeviceAuthMessage`.
 
-1. Cast receiving.
-2. DLNA renderer / DMR.
-3. AirPlay video and screen mirroring.
-4. AirPlay audio.
-5. DIAL launch/discovery.
-6. DLNA DMP browsing.
-7. SMB share browsing.
+The inspected namespace identifiers include the Cast connection, heartbeat, system, receiver, receiver-discovery, setup and media namespaces. It also contains `urn:x-cast:com.google.youtube.mdx`. The latter is a Cast channel namespace, not the YouTube DIAL service.
 
-This separation is retained in the TestCast architecture. A protocol adapter must own its own lifecycle, advertisement and session state.
-
-## Playback behavior
-
-- The original app has multiple player paths and can select a playback engine independently for Cast, DLNA and AirPlay.
-- Its newer playback bridge uses a prepare watchdog and can abandon a player that fails before entering a playing state.
-- Seeking, current-position reporting, duration reporting, playback-rate control, volume/mute and track metadata are handled above the player implementation.
-- Track metadata has stable IDs, media type, language, display name, content URL and MIME type. Language selection compares normalized language codes and avoids activating more than one audio track.
-- HLS master-playlist handling considers alternate audio renditions and variant counts rather than assuming the first playlist is the only one.
-
-TestCast uses Media3 as the first supported playback engine. Proprietary native media libraries from the supplied package are not included.
-
-## Cast media namespace
-
-The decoded media payload layer includes these request families:
+The media payload layer includes these request families:
 
 - `GET_STATUS`
 - `LOAD`
@@ -48,10 +36,34 @@ The decoded media payload layer includes these request families:
 - `SET_PLAYBACK_RATE`
 - `EDIT_TRACKS_INFO`
 
-The state model distinguishes `IDLE`, `BUFFERING`, `PLAYING` and `PAUSED`. A media session has an incrementing session ID, a remembered position and an idle reason. Load failure, cancellation, completion and buffering timeout are distinct outcomes. Status updates are sent to the requesting sender and broadcast to the other connected senders.
+The state model distinguishes `IDLE`, `BUFFERING`, `PLAYING` and `PAUSED`. A media session has an incrementing session ID, a remembered position and an idle reason. Load failure, cancellation, completion and buffering timeout are distinct outcomes. Status updates are sent to the requesting sender and can be broadcast to other connected senders.
 
-TestCast's current `CastMediaController` independently implements the first seven request families that the current player can honestly support. Track editing is intentionally not advertised until the Media3 track-selection mapper is implemented.
+TestCast's current `CastMediaController` independently implements the first seven request families that the current player can honestly support. Track editing is intentionally rejected until the Media3 track-selection mapper can expose stable Cast track IDs.
 
-## Known reconstruction boundary
+## YouTube DIAL behavior
 
-The supplied archive does not contain a complete independent source implementation of every network protocol. Significant receiver functionality is delegated to native code and/or opaque dependencies. Therefore the exact TLS behavior, all discovery TXT fields, authentication flow, framing implementation and several media-specific paths cannot be established from the visible Java layer alone. TestCast does not import that binary or claim those behaviors are solved.
+The inspected binary shows a separate YouTube DIAL registration path:
+
+- The registered DIAL application ID is `YouTube`.
+- The registration includes the `.youtube.com` domain suffix as an application-origin restriction.
+- A DIAL device description is served at `/ssdp/device-desc.xml` with the DIAL device type `urn:dial-multiscreen-org:device:dial:1`.
+- The description advertises an `Application-URL` rooted at `/apps/`.
+- The YouTube registration constructs an `additionalDataUrl` pointing to the local `/apps/{appId}/dial_data?` endpoint.
+
+These findings establish the YouTube-specific discovery/launch integration target. They do not, by themselves, establish the complete request/response behavior for every YouTube DIAL app-state transition. That behavior must be recovered and tested before the adapter is considered complete.
+
+The DIAL app registration and `urn:x-cast:com.google.youtube.mdx` are separate: one is an HTTP/SSDP launch mechanism, the other is a Cast V2 namespace.
+
+## Playback behavior
+
+- TestCast uses AndroidX Media3 as its first supported playback engine.
+- Playback state, current position, duration, seeking, playback rate, volume/mute and load errors are exposed through the Cast media controller.
+- The player implementation remains independent of Cast transport so the media state machine can be tested without claiming that the network receiver is complete.
+
+Proprietary native media libraries from the supplied package are not included.
+
+## Reconstruction boundary
+
+The native shared library is ARMv7-only and is used here as an analysis source, not as a runtime dependency. The TestCast implementation must not package it or copy its decompiled source. Protocol behavior is being independently reconstructed from observable structures and tested message flows.
+
+The exact Cast TLS/certificate requirements, complete Device Auth compatibility and remaining YouTube DIAL app-state semantics are not considered solved merely because the corresponding code paths were identified.
