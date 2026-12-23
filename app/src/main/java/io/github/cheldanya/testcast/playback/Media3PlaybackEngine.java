@@ -2,23 +2,137 @@ package io.github.cheldanya.testcast.playback;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
 
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
-import androidx.media3.common.C;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import io.github.cheldanya.testcast.runtime.ReceiverSettings;
+import io.github.cheldanya.testcast.cast.MediaUrl;
 
-/** Media3 implementation of the protocol-neutral playback contract. */
+import okhttp3.OkHttpClient;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Proxy;
+import java.net.ProxySelector;
+import java.net.SocketAddress;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+
+/**
+ * Media3 implementation of the protocol-neutral playback contract.
+ *
+ * Cast frames are handled on network worker threads, while ExoPlayer is bound
+ * to the main application looper. All player access is marshalled synchronously
+ * to that looper so a remote LOAD/PLAY/SEEK never calls ExoPlayer from the
+ * socket thread.
+ */
+@UnstableApi
 public final class Media3PlaybackEngine implements PlaybackEngine {
+    private static final String TAG = "TestCast/Media3";
     private final ExoPlayer player;
-    private Listener listener;
+    private final Handler playerHandler;
+    // Do not call into CastSessionRouter synchronously from ExoPlayer's application looper.
+    private final ExecutorService callbackExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "TestCast-Media3-Callbacks");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private volatile Listener listener;
+    private volatile String lastError = "";
     private float volume = 1.0f;
     private boolean muted;
     private State lastState = State.IDLE;
 
     public Media3PlaybackEngine(Context context) {
-        player = new ExoPlayer.Builder(context.getApplicationContext()).build();
+        playerHandler = new Handler(Looper.getMainLooper());
+
+        Context appContext = context.getApplicationContext();
+        ReceiverSettings receiverSettings = new ReceiverSettings(appContext);
+        ProxySelector proxySelector = new ProxySelector() {
+            @Override
+            public List<Proxy> select(URI uri) {
+                if (uri == null) throw new IllegalArgumentException("URI is null");
+                if (!receiverSettings.isSocksProxyEnabled()) {
+                    ProxySelector system = ProxySelector.getDefault();
+                    return system == null
+                            ? Collections.singletonList(Proxy.NO_PROXY)
+                            : system.select(uri);
+                }
+                if (isLocalHost(uri.getHost())) {
+                    return Collections.singletonList(Proxy.NO_PROXY);
+                }
+                String host = receiverSettings.getSocksProxyHost();
+                int port = receiverSettings.getSocksProxyPort();
+                if (host == null || host.trim().isEmpty() || port < 1 || port > 65535) {
+                    throw new IllegalStateException("SOCKS5 proxy address is invalid");
+                }
+                return Collections.singletonList(new Proxy(
+                        Proxy.Type.SOCKS, new InetSocketAddress(host.trim(), port)));
+            }
+
+            @Override
+            public void connectFailed(URI uri, SocketAddress address, IOException error) {
+                Log.w(TAG, "SOCKS5 connection failed for " + uri.getHost()
+                        + " via " + address + ": " + error.getMessage());
+            }
+        };
+        OkHttpClient httpClient = new OkHttpClient.Builder()
+                .proxySelector(proxySelector)
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .build();
+        OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(httpClient)
+                .setUserAgent("TestCast/0.4.0-alpha13");
+        DefaultDataSource.Factory dataSourceFactory =
+                new DefaultDataSource.Factory(appContext, httpFactory);
+        DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(appContext)
+                .setEnableDecoderFallback(false)
+                .setMediaCodecSelector((mimeType, requiresSecureDecoder,
+                                        requiresTunnelingDecoder) -> {
+                    List<MediaCodecInfo> available = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                            mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+                    List<MediaCodecInfo> software = new ArrayList<>();
+                    List<String> names = new ArrayList<>();
+                    for (MediaCodecInfo codec : available) {
+                        if (codec.softwareOnly) {
+                            software.add(codec);
+                            names.add(codec.name);
+                        }
+                    }
+                    Log.i(TAG, "Software-only decoders mime=" + mimeType
+                            + " available=" + available.size() + " selected=" + names);
+                    return software;
+                });
+        player = new ExoPlayer.Builder(appContext)
+                .setRenderersFactory(renderersFactory)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
+                .build();
+
         player.addListener(new Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int playbackState) {
@@ -32,15 +146,21 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
             @Override
             public void onPlayerError(androidx.media3.common.PlaybackException error) {
-                publishState(error.getMessage());
+                lastError = "PlaybackException code=" + error.errorCode + ": "
+                        + String.valueOf(error.getMessage());
+                Log.e(TAG, "Playback failed: " + lastError, error);
+                publishState(lastError);
             }
         });
     }
 
     @Override
     public void setListener(Listener listener) {
-        this.listener = listener;
-        publishState(null);
+        runOnPlayerThread(() -> {
+            this.listener = listener;
+            publishState(null);
+            return null;
+        });
     }
 
     @Override
@@ -48,73 +168,211 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         if (url == null || url.trim().isEmpty()) {
             throw new IllegalArgumentException("Media URL is empty");
         }
-        MediaItem.Builder item = new MediaItem.Builder().setUri(Uri.parse(url.trim()));
-        if (mimeType != null && !mimeType.trim().isEmpty()) {
-            item.setMimeType(mimeType.trim());
-        }
-        player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
-        player.setPlayWhenReady(autoplay);
-        player.prepare();
+
+        Uri uri = Uri.parse(url.trim());
+        String effectiveMimeType = MediaUrl.playbackMimeType(url, mimeType);
+        Log.i(TAG, "LOAD uri=" + uri.getScheme() + "://" + uri.getHost()
+                + " declaredMime=" + String.valueOf(mimeType)
+                + " effectiveMime=" + effectiveMimeType
+                + " startMs=" + startPositionMs + " autoplay=" + autoplay);
+        lastError = "";
+
+        MediaItem.Builder item = new MediaItem.Builder().setUri(uri);
+        if (!effectiveMimeType.isEmpty()) item.setMimeType(effectiveMimeType);
+
+        runOnPlayerThread(() -> {
+            player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
+            player.setPlayWhenReady(autoplay);
+            player.prepare();
+            return null;
+        });
     }
 
-    @Override public void play() { player.play(); }
-    @Override public void pause() { player.pause(); }
+    @Override
+    public void play() {
+        runOnPlayerThread(() -> { player.play(); return null; });
+    }
+
+    @Override
+    public void pause() {
+        runOnPlayerThread(() -> { player.pause(); return null; });
+    }
 
     @Override
     public void stop() {
-        player.stop();
-        player.clearMediaItems();
-        publishState(null);
+        runOnPlayerThread(() -> {
+            player.stop();
+            player.clearMediaItems();
+            publishState(null);
+            return null;
+        });
     }
 
-    @Override public void seekTo(long positionMs) { player.seekTo(Math.max(0L, positionMs)); }
+    @Override
+    public void seekTo(long positionMs) {
+        runOnPlayerThread(() -> {
+            player.seekTo(Math.max(0L, positionMs));
+            return null;
+        });
+    }
 
     @Override
     public void setVolume(float volume) {
         this.volume = clamp(volume, 0.0f, 1.0f);
-        applyVolume();
+        runOnPlayerThread(() -> { applyVolume(); return null; });
     }
 
     @Override
     public void setMuted(boolean muted) {
         this.muted = muted;
-        applyVolume();
+        runOnPlayerThread(() -> { applyVolume(); return null; });
     }
 
     @Override
     public void setPlaybackRate(float rate) {
-        player.setPlaybackParameters(new PlaybackParameters(clamp(rate, 0.25f, 4.0f)));
+        float safeRate = clamp(rate, 0.25f, 4.0f);
+        runOnPlayerThread(() -> {
+            player.setPlaybackParameters(new PlaybackParameters(safeRate));
+            return null;
+        });
     }
 
-    @Override public long getPositionMs() { return Math.max(0L, player.getCurrentPosition()); }
+    @Override
+    public long getPositionMs() {
+        return runOnPlayerThread(() -> Math.max(0L, player.getCurrentPosition()));
+    }
 
     @Override
     public long getDurationMs() {
-        long duration = player.getDuration();
-        return duration == C.TIME_UNSET ? -1L : Math.max(0L, duration);
+        return runOnPlayerThread(() -> {
+            long duration = player.getDuration();
+            return duration == C.TIME_UNSET ? -1L : Math.max(0L, duration);
+        });
     }
 
-    @Override public boolean isPlaying() { return player.isPlaying(); }
-    @Override public State getState() { return mapState(player.getPlaybackState(), player.getPlayerError() != null); }
+    @Override
+    public boolean isPlaying() {
+        return runOnPlayerThread(player::isPlaying);
+    }
+
+    @Override
+    public State getState() {
+        return runOnPlayerThread(() ->
+                mapState(player.getPlaybackState(), player.getPlayerError() != null));
+    }
 
     @Override
     public int getSupportedCommands() {
-        // Track editing is intentionally not advertised until the Media3 track mapper is wired.
-        return COMMAND_PLAY_PAUSE | COMMAND_SEEK | COMMAND_SET_VOLUME | COMMAND_SET_MUTED | COMMAND_SET_RATE;
+        return COMMAND_PLAY_PAUSE | COMMAND_SEEK | COMMAND_SET_VOLUME
+                | COMMAND_SET_MUTED | COMMAND_SET_RATE;
     }
 
-    @Override public void release() { player.release(); }
+    /** Exposed for the Android TV video surface. Call from the UI thread. */
+    public ExoPlayer getPlayer() {
+        return player;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    @Override
+    public void release() {
+        listener = null;
+        try {
+            runOnPlayerThread(() -> {
+                player.release();
+                return null;
+            });
+        } finally {
+            callbackExecutor.shutdown();
+        }
+    }
+
+    private static boolean isLocalHost(String value) {
+        if (value == null || value.isEmpty()) return false;
+        String host = value.toLowerCase(java.util.Locale.US);
+        while (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+        if ("localhost".equals(host) || host.endsWith(".localhost")
+                || host.endsWith(".local")) return true;
+        if (host.startsWith("::1") || host.startsWith("fe80:")
+                || host.startsWith("fc") || host.startsWith("fd")) return true;
+
+        String[] parts = host.split("\\.");
+        if (parts.length != 4) return false;
+        int[] octets = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                if (parts[i].isEmpty() || parts[i].length() > 3) return false;
+                octets[i] = Integer.parseInt(parts[i]);
+                if (octets[i] < 0 || octets[i] > 255) return false;
+            }
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+        return octets[0] == 10
+                || octets[0] == 127
+                || (octets[0] == 169 && octets[1] == 254)
+                || (octets[0] == 172 && octets[1] >= 16 && octets[1] <= 31)
+                || (octets[0] == 192 && octets[1] == 168);
+    }
 
     private void applyVolume() {
         player.setVolume(muted ? 0.0f : volume);
     }
 
     private void publishState(String error) {
-        State next = mapState(player.getPlaybackState(), error != null || player.getPlayerError() != null);
+        State next = mapState(player.getPlaybackState(),
+                error != null || player.getPlayerError() != null);
         if (next != lastState || error != null) {
             lastState = next;
-            Listener current = listener;
-            if (current != null) current.onStateChanged(next, error);
+            Listener target = listener;
+            if (target != null) {
+                try {
+                    callbackExecutor.execute(() -> {
+                        // LOAD may hold the Cast router lock while waiting for this looper.
+                        // Delivering on a separate thread prevents the reverse lock order.
+                        if (listener == target) {
+                            try {
+                                target.onStateChanged(next, error);
+                            } catch (RuntimeException callbackError) {
+                                Log.e(TAG, "Playback state callback failed", callbackError);
+                            }
+                        }
+                    });
+                } catch (RejectedExecutionException ignored) {
+                    // The service is already shutting down.
+                }
+            }
+        }
+    }
+
+    private <T> T runOnPlayerThread(Callable<T> operation) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            try {
+                return operation.call();
+            } catch (RuntimeException error) {
+                throw error;
+            } catch (Exception error) {
+                throw new IllegalStateException("Media3 operation failed", error);
+            }
+        }
+
+        FutureTask<T> task = new FutureTask<>(operation);
+        if (!playerHandler.post(task)) {
+            throw new IllegalStateException("Media3 main-thread handler is unavailable");
+        }
+        try {
+            return task.get(15, TimeUnit.SECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted waiting for Media3", error);
+        } catch (ExecutionException error) {
+            Throwable cause = error.getCause();
+            if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+            throw new IllegalStateException("Media3 operation failed", cause);
+        } catch (TimeoutException error) {
+            throw new IllegalStateException("Media3 main thread timed out", error);
         }
     }
 

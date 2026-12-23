@@ -1,0 +1,23 @@
+package io.github.cheldanya.testcast.cast;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+public final class CastServerAppAvailabilityTest {
+    @Test
+    public void unknownValidCastApplicationsUseGenericFallback() {
+        assertTrue(CastServer.isSupportedApp("VK_TEST_APP"));
+        assertTrue(CastServer.isSupportedApp("A1B2C3D4"));
+        assertTrue(CastServer.isSupportedApp("com.example.receiver"));
+    }
+
+    @Test
+    public void malformedAndReservedTransportIdsAreNotApplications() {
+        assertFalse(CastServer.isSupportedApp(""));
+        assertFalse(CastServer.isSupportedApp("bad app id"));
+        assertFalse(CastServer.isSupportedApp("receiver-0"));
+        assertFalse(CastServer.isSupportedApp("sender-0"));
+    }
+}

@@ -1,37 +1,31 @@
 # TestCast
 
-**Independent Android TV Cast receiver with YouTube DIAL support.**
+**Open-source Android TV receiver focused on Cast and YouTube DIAL.**
 
-TestCast is a clean-room Android TV implementation focused on two functions only: a Google Cast receiver and the YouTube-specific DIAL launch/discovery path. It does not redistribute inspected application source, resources, signing material or native binaries.
+TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Scope
+## Included in 0.4.0-alpha13
 
-| Component | Purpose | Status |
-|---|---|---|
-| Cast receiver | Sender sessions, Cast V2 messaging, authentication, receiver/media namespaces and playback control | Media controller and session-router scaffold exist; network transport, TLS, framing, authentication and discovery remain to be integrated |
-| YouTube DIAL | YouTube-specific DIAL discovery, device description and app-launch path | Planned; the supplied native decompilation contains a distinct YouTube DIAL service and DIAL device-description handling |
-| Playback | Built-in Android playback, position, seek, volume and track state | Media3 playback abstraction scaffolded |
+| Component | Current implementation |
+|---|---|
+| Cast TCP/TLS | TLS listener on TCP/8009 with TLS 1.3 and TLS 1.2 compatibility |
+| Cast V2 messages | Protobuf envelope codec and four-byte framing |
+| Device authentication | Receiver-local RSA/X.509 identity and protobuf challenge response |
+| Cast discovery | Android NSD base registration plus the four reference subtype PTR advertisements and wildcard replies to any valid _googlecast._tcp subtype browse; full Cast TXT identity |
+| Cast session routing | Bootstrap receiver ID and per-app transport ID routing |
+| Cast control | Heartbeat, connection, receiver status, launch/stop and media namespace; valid unknown app IDs use the generic `CrKey` fallback |
+| Playback | Media3 / ExoPlayer with asynchronous state callbacks, software-only decoding and container sniffing for ambiguous URLs |
+| YouTube DIAL | SSDP discovery and HTTP lifecycle on TCP/8008; forwards the complete DIAL payload and `additionalDataUrl` into an embedded YouTube TV WebView |
+| Runtime | Independent Cast / YouTube DIAL switches, foreground service, overlay-permission request and rediscovery after network-interface changes |
+| Port recovery | On bind conflicts, optional root-assisted release of TCP/8008, TCP/8009 or UDP/1900 owners limited to third-party app processes |\n| UI | Material 3 Android TV dashboard |
 
-No other receiver or network-media protocols are in scope. In particular, TestCast is not intended to implement DLNA/DMR, AirPlay, SMB browsing, a general-purpose DIAL app launcher or a media-server browser.
+No other network protocol families or general media-browser roles are part of the project.
 
-## Goals
+## Compatibility status
 
-- Android TV first: remote-control navigation, landscape playback, foreground operation and recovery after network changes.
-- A Cast-focused receiver runtime, with YouTube DIAL kept as a separate, narrowly scoped launch/discovery component.
-- A single playback layer based on AndroidX Media3.
-- Explicit, testable Cast session handling: request routing, playback status, media tracks, volume, seeking and errors.
-- No dependency on closed native media libraries.
+This is an alpha receiver implementation, not a certified or universally compatible Cast device. It generates and persists its own local receiver certificate. Senders that require a Google-trusted Cast certificate chain may reject it during Device Authentication. DNS-SD visibility and successful TLS setup alone do not prove that YouTube, VK or Chrome casting will work.
 
-## Architecture
-
-- `app/`: Android TV entry point and foreground runtime.
-- `playback/`: Media3-backed playback abstraction.
-- `cast/`: Cast session routing and media state machine.
-- `youtube-dial/`: planned YouTube-specific DIAL discovery and launch path.
-- `runtime/`: application lifecycle and shared service coordination.
-- `docs/`: recovered behavior inventory and implementation decisions.
-
-The receiver is not considered functional merely because it appears in a sender picker. A working Cast implementation must complete transport, TLS, Cast V2 framing, authentication and media control.
+The current media path handles Cast media namespace LOAD, PLAY/PAUSE, STOP, SEEK, volume and playback-rate commands. It still needs end-to-end testing against multiple real senders and media URL types. YouTube DIAL opens the YouTube TV web experience inside the receiver WebView and is limited to the YouTube application. It needs a working Android System WebView/Chromium provider and internet access.
 
 ## Build
 
@@ -42,12 +36,26 @@ gradle test
 gradle assembleDebug
 ```
 
-Open the repository in a current Android Studio installation and let it install the required SDK components.
+GitHub Actions builds the debug APK and publishes it as the `TestCast-debug-apk` workflow artifact.
 
 ## License
 
-The new implementation is licensed under MIT. Third-party dependencies retain their respective licenses. No proprietary APK, decompiled source tree, private key or native media library is part of this repository.
+The independent implementation is licensed under MIT. Third-party dependencies retain their respective licenses. No proprietary APK, decompiled source tree, original signing material or inspected native binary is redistributed.
 
-## Development status
+## 0.4.0-alpha12
 
-This source baseline establishes the Android TV project and an independently implemented playback/session core. It is not yet a drop-in Cast receiver. Cast transport, TLS, framing, authentication and discovery are still separate integration tasks; YouTube DIAL is planned and remains a distinct component.
+- Updated the Android TV launcher identity and muted brass UI palette.
+- Hide the idle video preview panel until playback is requested.
+- Use an Android TV WebView identity for YouTube DIAL and reapply video fit after seek/resize events.
+
+
+## 0.4.0-alpha13
+
+- Added TLS 1.3 compatibility while retaining TLS 1.2.
+- Added explicit Cast launch acknowledgements and canonical receiver/app-availability response fields.
+- Moved playback-state callbacks off the player looper to prevent Cast-router lock inversion and UI ANRs.
+- Restricted Media3 codec selection to software-only decoders and disabled hardware fallback.
+- Ignore the known misleading `audio/x-matroska` label on extensionless VLC HTTP endpoints, allowing Media3 to inspect the actual container.
+- Replaced the launcher tile with a minimal Cast vector mark over a graphite-blue gradient and changed native UI text to white.
+
+Alpha13 includes Cast V2 transport compatibility, playback pipeline fixes, and the refreshed Android TV launcher identity.

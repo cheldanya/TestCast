@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Single solid play mark, centered inside the adaptive-icon safe zone. -->
+    <path
+        android:fillColor="#B18A49"
+        android:pathData="M35,25
+            C32,23 29,25 29,29
+            V79
+            C29,84 33,86 37,83
+            L79,58
+            C84,55 84,52 79,49
+            Z" />
+</vector>

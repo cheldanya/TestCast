@@ -4,21 +4,43 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.wifi.WifiManager;
 import android.os.Binder;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.os.IBinder;
+import android.provider.Settings;
+import android.util.Log;
+
+import io.github.cheldanya.testcast.playback.CastPlaybackActivity;
 
 import io.github.cheldanya.testcast.R;
+import io.github.cheldanya.testcast.cast.CastDiscovery;
 import io.github.cheldanya.testcast.cast.CastMediaController;
+import io.github.cheldanya.testcast.cast.CastServer;
 import io.github.cheldanya.testcast.cast.CastSessionRouter;
+import io.github.cheldanya.testcast.dial.YouTubeDialServer;
 import io.github.cheldanya.testcast.playback.Media3PlaybackEngine;
 import io.github.cheldanya.testcast.playback.PlaybackEngine;
 
-/** Owns playback and receiver-session state for the lifetime of the runtime. */
+/** Owns playback and independently managed Cast / YouTube DIAL services. */
 public final class ReceiverService extends Service {
+    private static final String TAG = "TestCast/Service";
     public static final String ACTION_START = "io.github.cheldanya.testcast.action.START";
     public static final String ACTION_STOP = "io.github.cheldanya.testcast.action.STOP";
+    public static final String ACTION_SET_CAST = "io.github.cheldanya.testcast.action.SET_CAST";
+    public static final String ACTION_SET_DIAL = "io.github.cheldanya.testcast.action.SET_DIAL";
+    public static final String ACTION_SET_LOGGING = "io.github.cheldanya.testcast.action.SET_LOGGING";
+    public static final String EXTRA_ENABLED = "enabled";
+
     private static final String CHANNEL_ID = "testcast_runtime";
     private static final int NOTIFICATION_ID = 41;
 
@@ -26,7 +48,24 @@ public final class ReceiverService extends Service {
     private Media3PlaybackEngine playback;
     private CastMediaController mediaController;
     private CastSessionRouter sessionRouter;
+    private CastServer castServer;
+    private CastDiscovery castDiscovery;
+    private YouTubeDialServer youtubeDialServer;
+    private ReceiverSettings settings;
+    private WifiManager.MulticastLock multicastLock;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private BroadcastReceiver legacyNetworkReceiver;
+    private final Handler networkHandler = new Handler(Looper.getMainLooper());
+    private volatile String lastNetworkFingerprint = "";
+    private final Runnable networkRestart = this::restartEnabledReceivers;
+
     private boolean runtimeStarted;
+    private boolean castRunning;
+    private boolean dialRunning;
+    private String castError = "";
+    private String dialError = "";
+    private String runtimeMessage = "Приёмники выключены";
 
     public final class LocalBinder extends Binder {
         public ReceiverService getService() { return ReceiverService.this; }
@@ -36,23 +75,52 @@ public final class ReceiverService extends Service {
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
+        settings = new ReceiverSettings(getApplicationContext());
+        DiagnosticFileLogger.getInstance(this).syncWithSettings();
+        connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        lastNetworkFingerprint = currentNetworkFingerprint();
+        registerNetworkMonitor();
         playback = new Media3PlaybackEngine(getApplicationContext());
         mediaController = new CastMediaController(playback);
         sessionRouter = new CastSessionRouter(mediaController);
-        playback.setListener((state, error) -> sessionRouter.onPlaybackChanged(state, error));
+        playback.setListener((state, error) -> {
+            CastServer server = castServer;
+            if (server != null) server.onPlaybackChanged(state, error);
+            else sessionRouter.onPlaybackChanged(state, error);
+            refreshRuntimeMessage();
+        });
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? ACTION_START : intent.getAction();
+
         if (ACTION_STOP.equals(action)) {
-            runtimeStarted = false;
+            settings.setCastEnabled(false);
+            settings.setDialEnabled(false);
+            applyConfiguration();
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_SET_CAST.equals(action)) {
+            settings.setCastEnabled(intent.getBooleanExtra(EXTRA_ENABLED, false));
+        } else if (ACTION_SET_DIAL.equals(action)) {
+            settings.setDialEnabled(intent.getBooleanExtra(EXTRA_ENABLED, false));
+        } else if (ACTION_SET_LOGGING.equals(action)) {
+            DiagnosticFileLogger.getInstance(this).setEnabled(
+                    intent.getBooleanExtra(EXTRA_ENABLED, false));
+        }
+
+        if (settings.isCastEnabled() || settings.isDialEnabled()
+                || settings.isFullLoggingEnabled()) enterForeground();
+        applyConfiguration();
+
+        if (!runtimeStarted && !settings.isFullLoggingEnabled()) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
-        startForeground(NOTIFICATION_ID, buildNotification());
-        runtimeStarted = true;
         return START_STICKY;
     }
 
@@ -63,16 +131,319 @@ public final class ReceiverService extends Service {
 
     @Override
     public void onDestroy() {
-        runtimeStarted = false;
+        stopReceivers();
+        DiagnosticFileLogger.getInstance(this).stopCapture();
         if (sessionRouter != null) sessionRouter.closeSession();
+        networkHandler.removeCallbacks(networkRestart);
+        unregisterNetworkMonitor();
         if (playback != null) playback.release();
         super.onDestroy();
     }
 
-    public boolean isRuntimeStarted() { return runtimeStarted; }
+    public synchronized boolean isRuntimeStarted() { return runtimeStarted; }
+    public synchronized boolean isCastRunning() { return castRunning; }
+    public synchronized boolean isDialRunning() { return dialRunning; }
+    public boolean isCastEnabled() { return settings.isCastEnabled(); }
+    public boolean isDialEnabled() { return settings.isDialEnabled(); }
     public PlaybackEngine getPlaybackEngine() { return playback; }
     public CastMediaController getMediaController() { return mediaController; }
     public CastSessionRouter getSessionRouter() { return sessionRouter; }
+    public synchronized String getRuntimeStatus() { return runtimeMessage; }
+
+    /** Updates Cast only; YouTube DIAL is not restarted or interrupted. */
+    public synchronized void setCastEnabled(boolean enabled) {
+        settings.setCastEnabled(enabled);
+        if (enabled || settings.isFullLoggingEnabled()) enterForeground();
+        applyConfiguration();
+        if (!runtimeStarted && !settings.isFullLoggingEnabled()) stopSelf();
+    }
+
+    /** Updates YouTube DIAL only; Cast is not restarted or interrupted. */
+    public synchronized void setDialEnabled(boolean enabled) {
+        settings.setDialEnabled(enabled);
+        if (enabled || settings.isFullLoggingEnabled()) enterForeground();
+        applyConfiguration();
+        if (!runtimeStarted && !settings.isFullLoggingEnabled()) stopSelf();
+    }
+
+    public synchronized void setFullLoggingEnabled(boolean enabled) {
+        DiagnosticFileLogger.getInstance(this).setEnabled(enabled);
+        if (enabled) enterForeground();
+        applyConfiguration();
+        if (!runtimeStarted && !enabled) stopSelf();
+    }
+
+    public boolean isFullLoggingEnabled() { return settings.isFullLoggingEnabled(); }
+
+    /** Recreates only the currently enabled listeners, useful after a Wi-Fi change. */
+    public synchronized void restartEnabledReceivers() {
+        boolean castEnabled = settings.isCastEnabled();
+        boolean dialEnabled = settings.isDialEnabled();
+        stopReceivers();
+        settings.setCastEnabled(castEnabled);
+        settings.setDialEnabled(dialEnabled);
+        if (castEnabled || dialEnabled) enterForeground();
+        applyConfiguration();
+    }
+
+    private void registerNetworkMonitor() {
+        if (connectivityManager == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network network) {
+                    updateNetworkFingerprint(networkFingerprint(network));
+                }
+
+                @Override public void onLost(Network network) {
+                    updateNetworkFingerprint(currentNetworkFingerprint());
+                }
+
+                @Override public void onLinkPropertiesChanged(Network network,
+                                                              LinkProperties properties) {
+                    updateNetworkFingerprint(fingerprint(properties));
+                }
+            };
+            try {
+                connectivityManager.registerDefaultNetworkCallback(networkCallback);
+            } catch (RuntimeException error) {
+                networkCallback = null;
+                Log.w(TAG, "Could not register network callback", error);
+            }
+        } else {
+            legacyNetworkReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    updateNetworkFingerprint(currentNetworkFingerprint());
+                }
+            };
+            IntentFilter filter = new IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(legacyNetworkReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(legacyNetworkReceiver, filter);
+            }
+        }
+    }
+
+    private void unregisterNetworkMonitor() {
+        if (networkCallback != null && connectivityManager != null) {
+            try { connectivityManager.unregisterNetworkCallback(networkCallback); }
+            catch (RuntimeException ignored) { }
+            networkCallback = null;
+        }
+        if (legacyNetworkReceiver != null) {
+            try { unregisterReceiver(legacyNetworkReceiver); }
+            catch (RuntimeException ignored) { }
+            legacyNetworkReceiver = null;
+        }
+    }
+
+    private String currentNetworkFingerprint() {
+        if (connectivityManager == null) return "";
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            Network active = connectivityManager.getActiveNetwork();
+            if (active == null) return "disconnected";
+            return networkFingerprint(active);
+        }
+        try {
+            WifiManager wifi = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null || wifi.getConnectionInfo() == null) return "disconnected";
+            return "wifi:" + wifi.getConnectionInfo().getIpAddress();
+        } catch (RuntimeException error) {
+            return "unknown";
+        }
+    }
+
+    private String networkFingerprint(Network network) {
+        if (connectivityManager == null || network == null) return "disconnected";
+        return fingerprint(connectivityManager.getLinkProperties(network));
+    }
+
+    private static String fingerprint(LinkProperties properties) {
+        if (properties == null) return "disconnected";
+        return String.valueOf(properties.getInterfaceName()) + "|"
+                + properties.getLinkAddresses();
+    }
+
+    private void updateNetworkFingerprint(String fingerprint) {
+        if (fingerprint == null) fingerprint = "";
+        String previous = lastNetworkFingerprint;
+        if (previous.equals(fingerprint)) return;
+        lastNetworkFingerprint = fingerprint;
+        if (!runtimeStarted) return;
+        Log.i(TAG, "Network interface changed; receiver rediscovery scheduled: " + fingerprint);
+        networkHandler.removeCallbacks(networkRestart);
+        networkHandler.postDelayed(networkRestart, 1500L);
+    }
+
+    private void enterForeground() {
+        startForeground(NOTIFICATION_ID, buildNotification());
+    }
+
+    private synchronized void applyConfiguration() {
+        boolean wantCast = settings.isCastEnabled();
+        boolean wantDial = settings.isDialEnabled();
+
+        // Hold the multicast lock before NSD registration / SSDP startup.
+        if (wantCast || wantDial) acquireMulticastLock();
+
+        if (wantCast) ensureCastStarted();
+        else stopCast();
+
+        if (wantDial) ensureDialStarted();
+        else stopDial();
+
+        runtimeStarted = castRunning || dialRunning;
+        if (runtimeStarted) {
+            refreshRuntimeMessage();
+        } else {
+            releaseMulticastLock();
+            runtimeMessage = "Оба приёмника выключены";
+            if (settings.isFullLoggingEnabled()) {
+                runtimeMessage += "\nПолное логирование активно";
+                enterForeground();
+            } else {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            }
+        }
+
+        Log.i(TAG, runtimeMessage.replace("\n", " | "));
+    }
+
+    private void refreshRuntimeMessage() {
+        String dns = castDiscovery != null && castDiscovery.isRegistered()
+                ? "объявлен" : castRunning ? "регистрация" : "выключен";
+        StringBuilder text = new StringBuilder();
+        text.append("Cast · ").append(settings.isCastEnabled()
+                ? (castRunning ? "активен" : "ошибка запуска") : "выключен");
+        text.append("\nTLS :8009 · DNS-SD ").append(dns);
+        if (!castError.isEmpty()) text.append("\nCast: ").append(castError);
+        if (castDiscovery != null && !castDiscovery.getLastError().isEmpty()) {
+            text.append("\nDNS-SD: ").append(castDiscovery.getLastError());
+        }
+        text.append("\nYouTube DIAL · ").append(settings.isDialEnabled()
+                ? (dialRunning ? "активен" : "ошибка запуска") : "выключен");
+        text.append("\nHTTP :8008 · SSDP :1900");
+        if (!dialError.isEmpty()) text.append("\nDIAL: ").append(dialError);
+        if (settings.isFullLoggingEnabled()) text.append("\nФайловый лог · активен");
+        if (playback != null && !playback.getLastError().isEmpty()) {
+            text.append("\nPlayback: ").append(abbreviate(playback.getLastError(), 180));
+        }
+        runtimeMessage = text.toString();
+    }
+
+    /**
+     * Bring the TV video surface to the foreground when a sender launches an
+     * app or issues LOAD. The receiver service continues to own the player.
+     */
+    private void showCastPlaybackSurface() {
+        networkHandler.post(() -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    && !Settings.canDrawOverlays(this)) {
+                Log.w(TAG, "Overlay permission is not granted; attempting normal "
+                        + "foreground playback launch anyway");
+            }
+            Intent intent = new Intent(this, CastPlaybackActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            try {
+                startActivity(intent);
+                Log.i(TAG, "Full-screen Cast playback surface requested");
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Could not bring Cast playback surface to foreground", error);
+            }
+        });
+    }
+
+    private void ensureCastStarted() {
+        if (castRunning) return;
+        try {
+            castServer = new CastServer(this, sessionRouter,
+                    settings.getDeviceName(), settings.getDeviceId(),
+                    this::showCastPlaybackSurface);
+            castServer.start();
+
+            castDiscovery = new CastDiscovery(this,
+                    settings.getDeviceName(), settings.getDeviceId());
+            castDiscovery.start();
+
+            castRunning = true;
+            castError = "";
+        } catch (Exception error) {
+            castError = error.getClass().getSimpleName() + ": " + safeMessage(error);
+            Log.e(TAG, "Cast receiver failed to start", error);
+            stopCast();
+        }
+    }
+
+    private void ensureDialStarted() {
+        if (dialRunning) return;
+        try {
+            youtubeDialServer = new YouTubeDialServer(this,
+                    settings.getDeviceName(), settings.getDeviceId());
+            youtubeDialServer.start();
+            dialRunning = true;
+            dialError = "";
+        } catch (Exception error) {
+            dialError = error.getClass().getSimpleName() + ": " + safeMessage(error);
+            Log.e(TAG, "YouTube DIAL failed to start", error);
+            stopDial();
+        }
+    }
+
+    private void stopCast() {
+        if (castDiscovery != null) castDiscovery.stop();
+        if (castServer != null) castServer.stop();
+        castDiscovery = null;
+        castServer = null;
+        castRunning = false;
+    }
+
+    private void stopDial() {
+        if (youtubeDialServer != null) youtubeDialServer.stop();
+        youtubeDialServer = null;
+        dialRunning = false;
+    }
+
+    private synchronized void stopReceivers() {
+        stopCast();
+        stopDial();
+        runtimeStarted = false;
+        releaseMulticastLock();
+        runtimeMessage = "Приёмники выключены";
+    }
+
+    private void acquireMulticastLock() {
+        if (multicastLock != null && multicastLock.isHeld()) return;
+        try {
+            WifiManager wifi = (WifiManager) getApplicationContext()
+                    .getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return;
+            multicastLock = wifi.createMulticastLock("TestCast:discovery");
+            multicastLock.setReferenceCounted(false);
+            multicastLock.acquire();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not acquire Wi-Fi multicast lock", error);
+        }
+    }
+
+    private void releaseMulticastLock() {
+        if (multicastLock != null && multicastLock.isHeld()) {
+            try { multicastLock.release(); } catch (RuntimeException ignored) { }
+        }
+        multicastLock = null;
+    }
+
+    private static String safeMessage(Throwable error) {
+        String value = error.getMessage();
+        return value == null ? "unknown error" : value;
+    }
+
+    private static String abbreviate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) return value;
+        return value.substring(0, maxLength - 1) + "…";
+    }
 
     private Notification buildNotification() {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -91,8 +462,8 @@ public final class ReceiverService extends Service {
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager == null) return;
         NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID, "TestCast runtime", NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("Persistent media receiver runtime");
+                CHANNEL_ID, "TestCast receiver", NotificationManager.IMPORTANCE_LOW);
+        channel.setDescription("Cast and YouTube DIAL receivers");
         manager.createNotificationChannel(channel);
     }
 }
