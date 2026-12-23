@@ -63,6 +63,7 @@ public final class ShanocastPatchBundle {
     private static final int SIGNATURE_BYTES = 256;
     private static final long START_EPOCH_SECONDS = 1692057600L;
     private static final int WINDOW_SECONDS = 2 * 24 * 60 * 60;
+    private static final int TLS_CERTIFICATE_DURATION_SECONDS = 3 * 24 * 60 * 60;
     private static final String TLS_COMMON_NAME = "4aa9ca2e-c340-11ea-8000-18ba395587df";
     private static final BouncyCastleProvider BC = new BouncyCastleProvider();
 
@@ -107,7 +108,7 @@ public final class ShanocastPatchBundle {
             int index = currentIndex();
             if (index < 0) throw new IllegalStateException("Shanocast signature date window is unavailable");
             long epoch = startEpochSeconds + (long) index * windowSeconds;
-            return createTlsCertificate(tlsPrivateKey, epoch, windowSeconds,
+            return createTlsCertificate(tlsPrivateKey, epoch, TLS_CERTIFICATE_DURATION_SECONDS,
                     tlsCertificateSerial, printableCommonName);
         }
 
@@ -202,7 +203,7 @@ public final class ShanocastPatchBundle {
         for (int serial = 1; serial <= 12 && foundSerial < 0; serial++) {
             for (int encoding = 0; encoding < 2 && foundSerial < 0; encoding++) {
                 X509Certificate tlsCert = createTlsCertificate(tlsKey, START_EPOCH_SECONDS
-                        + (long) currentIndex * WINDOW_SECONDS, WINDOW_SECONDS, serial, encoding == 0);
+                        + (long) currentIndex * WINDOW_SECONDS, TLS_CERTIFICATE_DURATION_SECONDS, serial, encoding == 0);
                 byte[] candidate = signaturesAt(signatures, currentIndex);
                 for (int hash = 0; hash <= 1; hash++) {
                     if (verify(candidate, tlsCert.getEncoded(), auth.getPublicKey(), hash)) {
@@ -221,7 +222,7 @@ public final class ShanocastPatchBundle {
         int[] checks = new int[]{0, currentIndex, count - 1};
         for (int index : checks) {
             long epoch = START_EPOCH_SECONDS + (long) index * WINDOW_SECONDS;
-            X509Certificate tlsCert = createTlsCertificate(tlsKey, epoch, WINDOW_SECONDS,
+            X509Certificate tlsCert = createTlsCertificate(tlsKey, epoch, TLS_CERTIFICATE_DURATION_SECONDS,
                     foundSerial, printable);
             if (!verify(signaturesAt(signatures, index), tlsCert.getEncoded(),
                     auth.getPublicKey(), foundHash)) {
