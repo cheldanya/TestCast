@@ -107,26 +107,37 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .build();
         OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(httpClient)
-                .setUserAgent("TestCast/0.4.0-alpha13");
+                .setUserAgent("TestCast/0.5.2");
         DefaultDataSource.Factory dataSourceFactory =
                 new DefaultDataSource.Factory(appContext, httpFactory);
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(appContext)
-                .setEnableDecoderFallback(false)
+                // Prefer software codecs when available, but retain hardware decoders as
+                // fallbacks. Filtering to softwareOnly caused audio-only playback on
+                // devices whose video stream has no matching Google software decoder.
+                .setEnableDecoderFallback(true)
                 .setMediaCodecSelector((mimeType, requiresSecureDecoder,
                                         requiresTunnelingDecoder) -> {
                     List<MediaCodecInfo> available = MediaCodecSelector.DEFAULT.getDecoderInfos(
                             mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
-                    List<MediaCodecInfo> software = new ArrayList<>();
-                    List<String> names = new ArrayList<>();
+                    List<MediaCodecInfo> ordered = new ArrayList<>(available.size());
+                    List<String> softwareNames = new ArrayList<>();
+                    List<String> hardwareNames = new ArrayList<>();
                     for (MediaCodecInfo codec : available) {
                         if (codec.softwareOnly) {
-                            software.add(codec);
-                            names.add(codec.name);
+                            ordered.add(codec);
+                            softwareNames.add(codec.name);
+                        } else {
+                            hardwareNames.add(codec.name);
                         }
                     }
-                    Log.i(TAG, "Software-only decoders mime=" + mimeType
-                            + " available=" + available.size() + " selected=" + names);
-                    return software;
+                    for (MediaCodecInfo codec : available) {
+                        if (!codec.softwareOnly) ordered.add(codec);
+                    }
+                    Log.i(TAG, "Video/audio decoders mime=" + mimeType
+                            + " available=" + available.size()
+                            + " softwareFirst=" + softwareNames
+                            + " hardwareFallback=" + hardwareNames);
+                    return ordered;
                 });
         player = new ExoPlayer.Builder(appContext)
                 .setRenderersFactory(renderersFactory)
