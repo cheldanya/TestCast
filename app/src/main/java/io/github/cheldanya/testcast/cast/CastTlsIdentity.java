@@ -41,14 +41,10 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 /**
- * Cast receiver identity lifecycle, following the reference receiver's structure:
- * one persistent RSA private key, one renewable X.509 leaf certificate template,
- * and a separate ordered certificate chain. The same key/certificate identity
- * is used by the TLS server and Cast DeviceAuth response.
- *
- * When an issuer-provisioned credential bundle is not present, the app creates a
- * local self-signed identity. This fallback is useful for VLC/basic senders but
- * is not a Google-trusted Cast identity.
+ * Keeps the TLS server identity separate from optional imported Cast DeviceAuth
+ * credentials. TLS uses a locally generated renewable certificate. DeviceAuth
+ * uses an imported PKCS#12 key/certificate chain when supplied; otherwise it
+ * falls back to the local TLS identity, which is not Google-trusted.
  */
 public final class CastTlsIdentity {
     private static final String TAG = "TestCast/TLS";
@@ -225,11 +221,11 @@ public final class CastTlsIdentity {
         String name = deviceName == null || deviceName.trim().isEmpty()
                 ? "TestCast" : deviceName.trim();
         KeyEntry entry = loadOrCreateEntry(store, IDENTITY_ALIAS, name);
-        // Alpha14 briefly created a second DeviceAuth key. Remove that redundant
-        // alias now that TLS and DeviceAuth correctly share one credential.
+        // Remove the unused legacy alias from the earlier local-identity experiment.
+        // Imported DeviceAuth credentials live in their own app-private PKCS#12 file.
         if (store.containsAlias(OLD_EXTRA_AUTH_ALIAS)) {
             store.deleteEntry(OLD_EXTRA_AUTH_ALIAS);
-            Log.i(TAG, "Removed the obsolete secondary DeviceAuth key; using one Cast identity");
+            Log.i(TAG, "Removed obsolete legacy DeviceAuth alias");
             entry = new KeyEntry(entry.key, entry.certificate, entry.chain, true);
         }
         if (entry.changed || !file.isFile()) {
