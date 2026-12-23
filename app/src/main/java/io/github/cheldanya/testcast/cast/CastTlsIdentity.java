@@ -201,8 +201,8 @@ public final class CastTlsIdentity {
                 authResponse.addBytes(3, deviceAuthChain.get(i).getEncoded());
             }
             authResponse.addNumber(4, shanocast != null ? 1 : signatureAlgorithm);
-            // Shanocast's precomputed signatures are tied to the period's TLS
-            // certificate and are only valid for nonce-less challenges.
+            // Shanocast's precomputed signatures cover the active TLS certificate
+            // only. Its compatibility response intentionally omits sender_nonce.
             if (shanocast == null && nonce.length > 0) {
                 authResponse.addBytes(5, nonce);
             }
