@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TestCast</string>
+    <string name="notification_title">TestCast runtime</string>
+    <string name="notification_text">Playback core is active</string>
+</resources>
