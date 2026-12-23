@@ -1,39 +1,40 @@
 # Recovered behavior inventory
 
-This note records observable architecture and behavior from the supplied APK and its decompiled inspection archive. It is a specification note, not a copy of the inspected implementation.
+This note records behavior observed in the supplied decompiled application materials. It is a reconstruction guide, not a copy of the inspected implementation.
+
+## TestCast scope
+
+Only two network-facing functions are in scope:
+
+1. **Cast receiver** — Cast V2 sender sessions, authentication, receiver/media namespaces and playback control.
+2. **YouTube DIAL** — the YouTube-specific DIAL discovery and app-launch path.
+
+The native decompilation contains unrelated protocol code because the inspected binary serves a broader application. That code is out of scope and must not be used to expand TestCast. There is no plan for DLNA/DMR, AirPlay, SMB browsing, generic DIAL app launching or media-server browsing.
 
 ## Runtime lifecycle
 
-- A long-lived service owns receiver processes and playback-facing state.
-- The service takes Wi-Fi multicast and Wi-Fi locks while discovery/receiver components need them.
-- Network-state changes are handled separately from the launcher activity.
-- The app has an auto-run preference and responds to boot/package-update events when enabled.
-- Protocols can be enabled and disabled independently; stopping one protocol does not require stopping every other protocol.
-- Device-name changes restart the relevant advertising/runtime components so their network identity stays consistent.
+The application materials describe a long-lived service responsible for receiver processes and playback-facing state. They also show foreground operation, network-state handling, boot-related preferences and Wi-Fi multicast locking. TestCast should reproduce only the lifecycle behavior needed by its Cast receiver and YouTube DIAL component.
 
-## Independent receiver roles
+## Native Cast evidence
 
-The settings model exposes separate toggles for:
+The decompiled native library contains Cast protocol structures and generated protobuf-related code, including:
 
-1. Cast receiving.
-2. DLNA renderer / DMR.
-3. AirPlay video and screen mirroring.
-4. AirPlay audio.
-5. DIAL launch/discovery.
-6. DLNA DMP browsing.
-7. SMB share browsing.
+- `castchannel::CastMessage`
+- `castchannel::AuthChallenge`
+- `castchannel::AuthResponse`
+- `castchannel::DeviceAuthMessage`
 
-This separation is retained in the TestCast architecture. A protocol adapter must own its own lifecycle, advertisement and session state.
+It also contains Cast namespaces for connection, heartbeat, system, receiver, player messages, media and the YouTube MDX namespace `urn:x-cast:com.google.youtube.mdx`.
 
-## Playback behavior
+These findings establish that the native library contains implementation material for Cast messaging and device authentication. They do not, by themselves, establish that every authentication, certificate-validation or sender-compatibility path has been reconstructed.
 
-- The original app has multiple player paths and can select a playback engine independently for Cast, DLNA and AirPlay.
-- Its newer playback bridge uses a prepare watchdog and can abandon a player that fails before entering a playing state.
-- Seeking, current-position reporting, duration reporting, playback-rate control, volume/mute and track metadata are handled above the player implementation.
-- Track metadata has stable IDs, media type, language, display name, content URL and MIME type. Language selection compares normalized language codes and avoids activating more than one audio track.
-- HLS master-playlist handling considers alternate audio renditions and variant counts rather than assuming the first playlist is the only one.
+## YouTube DIAL evidence
 
-TestCast uses Media3 as the first supported playback engine. Proprietary native media libraries from the supplied package are not included.
+The decompiled library contains a distinct YouTube DIAL server path and DIAL device-description handling, including the DIAL device type:
+
+`urn:dial-multiscreen-org:device:dial:1`
+
+The export also contains a device-description resource path and app-specific DIAL data URL construction. This supports a narrowly scoped YouTube DIAL component; it is not a requirement to build a generic DIAL launcher for arbitrary applications.
 
 ## Cast media namespace
 
@@ -52,6 +53,8 @@ The state model distinguishes `IDLE`, `BUFFERING`, `PLAYING` and `PAUSED`. A med
 
 TestCast's current `CastMediaController` independently implements the first seven request families that the current player can honestly support. Track editing is intentionally not advertised until the Media3 track-selection mapper is implemented.
 
-## Known reconstruction boundary
+## Reconstruction boundary
 
-The supplied archive does not contain a complete independent source implementation of every network protocol. Significant receiver functionality is delegated to native code and/or opaque dependencies. Therefore the exact TLS behavior, all discovery TXT fields, authentication flow, framing implementation and several media-specific paths cannot be established from the visible Java layer alone. TestCast does not import that binary or claim those behaviors are solved.
+The Java and native exports are static analysis artifacts, not proof of working runtime compatibility. The native C export is large and contains many unrelated library functions; analysis must stay focused on Cast and YouTube DIAL. TLS behavior, certificate chains, complete authentication validation, Cast V2 framing, discovery records and the exact sender-specific behavior still require targeted tracing and tests.
+
+TestCast does not import the inspected native binary or claim that these transport and authentication tasks are solved.
