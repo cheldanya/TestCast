@@ -65,12 +65,22 @@ public final class CastTlsIdentity {
         public final PrivateKey privateKey;
         public final X509Certificate certificate;
         public final List<X509Certificate> certificateChain;
+        private final PrivateKey deviceAuthPrivateKey;
+        private final X509Certificate deviceAuthCertificate;
+        private final List<X509Certificate> deviceAuthChain;
+        private final boolean importedDeviceAuth;
 
         Identity(PrivateKey privateKey, X509Certificate certificate,
-                 List<X509Certificate> certificateChain) {
+                 List<X509Certificate> certificateChain,
+                 PrivateKey deviceAuthPrivateKey, X509Certificate deviceAuthCertificate,
+                 List<X509Certificate> deviceAuthChain, boolean importedDeviceAuth) {
             this.privateKey = privateKey;
             this.certificate = certificate;
             this.certificateChain = certificateChain;
+            this.deviceAuthPrivateKey = deviceAuthPrivateKey;
+            this.deviceAuthCertificate = deviceAuthCertificate;
+            this.deviceAuthChain = deviceAuthChain;
+            this.importedDeviceAuth = importedDeviceAuth;
         }
 
         public SSLContext createSslContext() throws Exception {
@@ -114,7 +124,7 @@ public final class CastTlsIdentity {
             } else {
                 throw new IllegalArgumentException("Unsupported Cast signature algorithm: " + signatureAlgorithm);
             }
-            signer.initSign(privateKey);
+            signer.initSign(deviceAuthPrivateKey);
             signer.update(signedData);
             return signer.sign();
         }
@@ -147,10 +157,10 @@ public final class CastTlsIdentity {
 
             CastProto.Message authResponse = CastProto.message();
             authResponse.addBytes(1, signature);
-            authResponse.addBytes(2, certificate.getEncoded());
+            authResponse.addBytes(2, deviceAuthCertificate.getEncoded());
             // DeviceAuthResponse.intermediate_certificate is repeated field 3.
-            for (int i = 1; i < certificateChain.size(); i++) {
-                authResponse.addBytes(3, certificateChain.get(i).getEncoded());
+            for (int i = 1; i < deviceAuthChain.size(); i++) {
+                authResponse.addBytes(3, deviceAuthChain.get(i).getEncoded());
             }
             authResponse.addNumber(4, signatureAlgorithm);
             if (nonce.length > 0) authResponse.addBytes(5, nonce);
@@ -159,8 +169,9 @@ public final class CastTlsIdentity {
             CastProto.Message result = CastProto.message();
             result.addBytes(2, CastProto.encode(authResponse));
             Log.i(TAG, "DeviceAuth response: signatureBytes=" + signature.length
-                    + " leafCertificateBytes=" + certificate.getEncoded().length
-                    + " intermediateCertificates=" + Math.max(0, certificateChain.size() - 1)
+                    + " leafCertificateBytes=" + deviceAuthCertificate.getEncoded().length
+                    + " intermediateCertificates=" + Math.max(0, deviceAuthChain.size() - 1)
+                    + " credentialSource=" + (importedDeviceAuth ? "IMPORTED" : "LOCAL_FALLBACK")
                     + " signatureAlgorithm=" + signatureAlgorithm
                     + " hashAlgorithm=" + hashAlgorithm);
             return CastProto.encode(result);
@@ -227,7 +238,18 @@ public final class CastTlsIdentity {
             }
         }
 
-        Log.i(TAG, "Cast identity profile ready: rsaAlgorithm=" + entry.key.getAlgorithm()
+        CastDeviceAuthBundle.Credentials imported = null;
+        try {
+            imported = CastDeviceAuthBundle.load(context);
+        } catch (Exception invalidImportedBundle) {
+            Log.e(TAG, "Imported DeviceAuth bundle failed validation; retaining local fallback",
+                    invalidImportedBundle);
+        }
+        PrivateKey authKey = imported == null ? entry.key : imported.privateKey;
+        X509Certificate authCertificate = imported == null ? entry.certificate : imported.certificate;
+        List<X509Certificate> authChain = imported == null ? entry.chain : imported.chain;
+
+        Log.i(TAG, "Cast TLS identity ready: rsaAlgorithm=" + entry.key.getAlgorithm()
                 + " rsaBits=" + rsaBits(entry.key)
                 + " certificateFingerprint=" + fingerprint(entry.certificate)
                 + " certificateSubject=" + entry.certificate.getSubjectX500Principal()
@@ -235,8 +257,10 @@ public final class CastTlsIdentity {
                 + " notBefore=" + entry.certificate.getNotBefore()
                 + " notAfter=" + entry.certificate.getNotAfter()
                 + " chainLength=" + entry.chain.size()
-                + " trust=" + (entry.chain.size() > 1 ? "CHAIN_PRESENT" : "LOCAL_OR_SINGLE_CERT"));
-        return new Identity(entry.key, entry.certificate, entry.chain);
+                + " deviceAuthSource=" + (imported == null ? "LOCAL_FALLBACK" : "IMPORTED")
+                + " deviceAuthChainLength=" + authChain.size());
+        return new Identity(entry.key, entry.certificate, entry.chain,
+                authKey, authCertificate, authChain, imported != null);
     }
 
     private static KeyEntry loadOrCreateEntry(java.security.KeyStore store, String alias,
