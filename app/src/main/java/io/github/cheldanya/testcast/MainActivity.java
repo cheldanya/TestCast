@@ -32,7 +32,7 @@ import java.io.File;
 import androidx.core.content.FileProvider;
 
 import io.github.cheldanya.testcast.runtime.DiagnosticFileLogger;
-import io.github.cheldanya.testcast.cast.CastDeviceAuthBundle;
+import io.github.cheldanya.testcast.cast.ShanocastPatchBundle;
 
 import androidx.media3.common.Player;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -68,7 +68,7 @@ public final class MainActivity extends Activity {
     private TextView proxyInfo;
     private TextView logInfo;
     private TextView deviceAuthStatus;
-    private static final int REQUEST_DEVICE_AUTH = 4207;
+    private static final int REQUEST_SHANOCAST_PATCH = 4208;
     private PlayerView playerView;
     private TextView videoPlaceholder;
     private MaterialCardView videoCard;
@@ -310,27 +310,28 @@ public final class MainActivity extends Activity {
         root.addView(restart, restartParams);
 
         TextView trustNote = text(
-                "TLS использует локальный сертификат. Для DeviceAuth можно импортировать отдельный "
-                        + "PKCS#12 комплект: закрытый RSA-ключ, leaf-сертификат и цепочку.",
+                "Необязательно: импортируй оригинальный Shanocast .patch. Приложение извлечёт "
+                        + "DeviceAuth-подписи и соответствующую TLS-идентичность, проверит их "
+                        + "совместимость и сохранит материалы только в зашифрованном хранилище устройства.",
                 12, SECONDARY, false);
         LinearLayout.LayoutParams noteParams = matchWrap();
         noteParams.topMargin = dp(10);
         root.addView(trustNote, noteParams);
 
-        deviceAuthStatus = text(CastDeviceAuthBundle.status(this), 12, SECONDARY, false);
+        deviceAuthStatus = text(ShanocastPatchBundle.status(this), 12, SECONDARY, false);
         LinearLayout.LayoutParams authStatusParams = matchWrap();
         authStatusParams.topMargin = dp(6);
         root.addView(deviceAuthStatus, authStatusParams);
 
         MaterialButton importDeviceAuth = new MaterialButton(this);
-        importDeviceAuth.setText("ИМПОРТИРОВАТЬ DEVICEAUTH (.P12 / .PFX)");
+        importDeviceAuth.setText("ИМПОРТИРОВАТЬ SHANOCAST PATCH");
         stylePrimaryButton(importDeviceAuth);
         LinearLayout.LayoutParams importAuthParams = matchWrap();
         importAuthParams.topMargin = dp(8);
         importAuthParams.leftMargin = dp(3);
         importAuthParams.rightMargin = dp(3);
         root.addView(importDeviceAuth, importAuthParams);
-        importDeviceAuth.setOnClickListener(v -> openDeviceAuthPicker());
+        importDeviceAuth.setOnClickListener(v -> openShanocastPatchPicker());
 
         castSwitch.setChecked(settings.isCastEnabled());
         dialSwitch.setChecked(settings.isDialEnabled());
@@ -509,15 +510,17 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void openDeviceAuthPicker() {
+    private void openShanocastPatchPicker() {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         picker.addCategory(Intent.CATEGORY_OPENABLE);
-        picker.setType("application/x-pkcs12");
+        picker.setType("*/*");
+        picker.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"text/plain", "application/octet-stream", "text/x-diff"});
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
-            startActivityForResult(picker, REQUEST_DEVICE_AUTH);
+            startActivityForResult(picker, REQUEST_SHANOCAST_PATCH);
         } catch (RuntimeException error) {
-            Toast.makeText(this, "Не удалось открыть выбор PKCS#12 файла",
+            Toast.makeText(this, "Не удалось открыть выбор Shanocast patch",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -525,41 +528,23 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQUEST_DEVICE_AUTH || resultCode != RESULT_OK
+        if (requestCode != REQUEST_SHANOCAST_PATCH || resultCode != RESULT_OK
                 || data == null || data.getData() == null) return;
 
-        Uri selectedFile = data.getData();
-        EditText passwordInput = new EditText(this);
-        passwordInput.setSingleLine(true);
-        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT
-                | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        passwordInput.setHint("Пароль PKCS#12 (если есть)");
-        styleEditText(passwordInput);
-
-        new AlertDialog.Builder(this)
-                .setTitle("Импорт Cast DeviceAuth")
-                .setMessage("Выбери комплект PKCS#12. Приложение проверит RSA-ключ, "
-                        + "соответствие leaf-сертификату, сроки действия и подписи цепочки.")
-                .setView(passwordInput)
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("ПРОВЕРИТЬ И ИМПОРТИРОВАТЬ", (dialog, which) -> {
-                    String password = passwordInput.getText().toString();
-                    try {
-                        CastDeviceAuthBundle.ImportResult result =
-                                CastDeviceAuthBundle.importFromUri(this, selectedFile, password);
-                        deviceAuthStatus.setText("DeviceAuth: " + result.summary());
-                        Toast.makeText(this, "Комплект импортирован и проверен",
-                                Toast.LENGTH_LONG).show();
-                        if (receiverService != null) receiverService.restartEnabledReceivers();
-                    } catch (Exception error) {
-                        android.util.Log.e("TestCast/DeviceAuth",
-                                "DeviceAuth import/validation failed", error);
-                        Toast.makeText(this, "Импорт отклонён: "
-                                + (error.getMessage() == null ? error.getClass().getSimpleName()
-                                : error.getMessage()), Toast.LENGTH_LONG).show();
-                    }
-                })
-                .show();
+        try {
+            ShanocastPatchBundle.ImportResult result =
+                    ShanocastPatchBundle.importFromUri(this, data.getData());
+            deviceAuthStatus.setText("DeviceAuth: " + result.summary());
+            Toast.makeText(this, "Shanocast patch проверен и импортирован",
+                    Toast.LENGTH_LONG).show();
+            if (receiverService != null) receiverService.restartEnabledReceivers();
+        } catch (Exception error) {
+            android.util.Log.e("TestCast/Shanocast",
+                    "Shanocast patch import/validation failed", error);
+            Toast.makeText(this, "Импорт отклонён: "
+                    + (error.getMessage() == null ? error.getClass().getSimpleName()
+                    : error.getMessage()), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void shareDiagnosticLog() {
