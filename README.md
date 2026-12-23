@@ -59,3 +59,8 @@ The independent implementation is licensed under MIT. Third-party dependencies r
 - Replaced the launcher tile with a minimal Cast vector mark over a graphite-blue gradient and changed native UI text to white.
 
 Alpha13 includes Cast V2 transport compatibility, playback pipeline fixes, and the refreshed Android TV launcher identity.
+
+
+## Cast DeviceAuth credential import
+
+The TV dashboard can import a PKCS#12 (`.p12` / `.pfx`) DeviceAuth bundle. The app checks that the RSA private key matches the leaf certificate, checks certificate validity dates, and verifies the signatures and issuer order in the supplied chain. The imported credential is stored in app-private storage and is used only for Cast DeviceAuth; the receiver TLS certificate remains a separate local identity. These structural checks do not establish Google Cast trust: the certificate chain must still terminate at a Cast-trusted issuer.
