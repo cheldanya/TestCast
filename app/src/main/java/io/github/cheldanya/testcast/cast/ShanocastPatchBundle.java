@@ -11,7 +11,6 @@ import org.bouncycastle.asn1.DERUTF8String;
 import org.bouncycastle.asn1.x500.RDN;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x500.style.BCStyle;
-import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.operator.ContentSigner;
@@ -65,6 +64,9 @@ public final class ShanocastPatchBundle {
     private static final int WINDOW_SECONDS = 2 * 24 * 60 * 60;
     private static final int TLS_CERTIFICATE_DURATION_SECONDS = WINDOW_SECONDS;
     private static final String TLS_COMMON_NAME = "4aa9ca2e-c340-11ea-8000-18ba395587df";
+    // Shanocast seeds Open Screen's static certificate serial counter at 0x51c9ac6.
+    // The root, intermediate and DeviceAuth leaf are created before the TLS peer.
+    private static final int TLS_CERTIFICATE_SERIAL = 0x51c9ac9;
     private static final BouncyCastleProvider BC = new BouncyCastleProvider();
 
     public static final class Credentials {
@@ -197,26 +199,28 @@ public final class ShanocastPatchBundle {
 
         // Recreate the exact Open Screen TLS certificate and identify its serial,
         // CN ASN.1 string encoding and digest by verifying the current table entry.
-        int foundSerial = -1;
+        int foundSerial = TLS_CERTIFICATE_SERIAL;
         boolean printable = true;
         int foundHash = -1;
-        for (int serial = 1; serial <= 12 && foundSerial < 0; serial++) {
-            for (int encoding = 0; encoding < 2 && foundSerial < 0; encoding++) {
-                X509Certificate tlsCert = createTlsCertificate(tlsKey, START_EPOCH_SECONDS
-                        + (long) currentIndex * WINDOW_SECONDS, TLS_CERTIFICATE_DURATION_SECONDS, serial, encoding == 0);
-                byte[] candidate = signaturesAt(signatures, currentIndex);
-                for (int hash = 0; hash <= 1; hash++) {
-                    if (verify(candidate, tlsCert.getEncoded(), auth.getPublicKey(), hash)) {
-                        foundSerial = serial;
-                        printable = encoding == 0;
-                        foundHash = hash;
-                        break;
-                    }
-                }
+        // Exact Shanocast certificate profile: fixed serial, 48-hour validity,
+        // CN string, no keyUsage extension and SHA1withRSA certificate signature.
+        for (int encoding = 0; encoding < 2 && foundHash < 0; encoding++) {
+            X509Certificate tlsCert = createTlsCertificate(tlsKey, START_EPOCH_SECONDS
+                    + (long) currentIndex * WINDOW_SECONDS,
+                    TLS_CERTIFICATE_DURATION_SECONDS, foundSerial, encoding == 0);
+            byte[] candidate = signaturesAt(signatures, currentIndex);
+            if (verify(candidate, tlsCert.getEncoded(), auth.getPublicKey(), 0)) {
+                printable = encoding == 0;
+                foundHash = 0;
+            } else if (verify(candidate, tlsCert.getEncoded(), auth.getPublicKey(), 1)) {
+                printable = encoding == 0;
+                foundHash = 1;
             }
         }
         if (foundSerial < 0) {
-            throw new IllegalArgumentException("Подпись Shanocast не совпала с восстановленным TLS-сертификатом; профиль не будет включён");
+            throw new IllegalArgumentException("Подпись Shanocast не совпала с TLS-сертификатом Shanocast (serial=0x"
+                    + Integer.toHexString(TLS_CERTIFICATE_SERIAL)
+                    + ", SHA1withRSA, без keyUsage). Проверь формат patch и дату устройства.");
         }
 
         int[] checks = new int[]{0, currentIndex, count - 1};
@@ -426,9 +430,9 @@ public final class ShanocastPatchBundle {
         JcaX509v3CertificateBuilder builder = new JcaX509v3CertificateBuilder(
                 name, BigInteger.valueOf(serial), new Date(start * 1000L),
                 new Date((start + duration) * 1000L), name, publicKey);
-        builder.addExtension(org.bouncycastle.asn1.x509.Extension.keyUsage,
-                false, new KeyUsage(KeyUsage.digitalSignature));
-        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA")
+        // Shanocast's certificate_utils.cc patch comments out the keyUsage
+        // extension and signs peer_certificate with SHA-1.
+        ContentSigner signer = new JcaContentSignerBuilder("SHA1withRSA")
                 .setProvider(BC).build(privateKey);
         return new org.bouncycastle.cert.jcajce.JcaX509CertificateConverter()
                 .setProvider(BC).getCertificate(builder.build(signer));
