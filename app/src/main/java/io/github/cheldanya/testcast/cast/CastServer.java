@@ -277,12 +277,16 @@ public final class CastServer {
 
     private void acceptLoop() {
         while (running.get()) {
-            SSLServerSocket acceptingListener = listener;
-            if (acceptingListener == null) break;
+            SSLServerSocket acceptingListener;
+            CastTlsIdentity.Identity identity;
+            synchronized (this) {
+                acceptingListener = listener;
+                identity = activeIdentity;
+            }
+            if (acceptingListener == null || identity == null) break;
             try {
                 Socket accepted = acceptingListener.accept();
                 sockets.add(accepted);
-                CastTlsIdentity.Identity identity = activeIdentity;
                 clients.execute(() -> handleClient((SSLSocket) accepted, identity));
             } catch (IOException error) {
                 if (!running.get()) break;
