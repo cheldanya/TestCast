@@ -41,10 +41,9 @@ import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 
 /**
- * Keeps the TLS server identity separate from optional imported Cast DeviceAuth
- * credentials. TLS uses a locally generated renewable certificate. DeviceAuth
- * uses an imported PKCS#12 key/certificate chain when supplied; otherwise it
- * falls back to the local TLS identity, which is not Google-trusted.
+ * Keeps the TLS identity separate from DeviceAuth. An optional imported
+ * Shanocast patch supplies a date-windowed TLS identity and precomputed
+ * DeviceAuth signatures; without it the app uses its local fallback identity.
  */
 public final class CastTlsIdentity {
     private static final String TAG = "TestCast/TLS";
@@ -65,11 +64,13 @@ public final class CastTlsIdentity {
         private final X509Certificate deviceAuthCertificate;
         private final List<X509Certificate> deviceAuthChain;
         private final boolean importedDeviceAuth;
+        private final ShanocastPatchBundle.Credentials shanocast;
 
         Identity(PrivateKey privateKey, X509Certificate certificate,
                  List<X509Certificate> certificateChain,
                  PrivateKey deviceAuthPrivateKey, X509Certificate deviceAuthCertificate,
-                 List<X509Certificate> deviceAuthChain, boolean importedDeviceAuth) {
+                 List<X509Certificate> deviceAuthChain, boolean importedDeviceAuth,
+                 ShanocastPatchBundle.Credentials shanocast) {
             this.privateKey = privateKey;
             this.certificate = certificate;
             this.certificateChain = certificateChain;
@@ -77,6 +78,7 @@ public final class CastTlsIdentity {
             this.deviceAuthCertificate = deviceAuthCertificate;
             this.deviceAuthChain = deviceAuthChain;
             this.importedDeviceAuth = importedDeviceAuth;
+            this.shanocast = shanocast;
         }
 
         public SSLContext createSslContext() throws Exception {
@@ -149,7 +151,24 @@ public final class CastTlsIdentity {
             byte[] nonce = challenge.bytes(2);
             int signatureAlgorithm = (int) challenge.number(1, 1);
             int hashAlgorithm = (int) challenge.number(3, 0);
-            byte[] signature = signChallenge(nonce, hashAlgorithm, signatureAlgorithm);
+            final byte[] signature;
+            if (shanocast != null) {
+                if (nonce.length != 0) {
+                    throw new IllegalArgumentException(
+                            "Imported Shanocast table supports DeviceAuth challenges without sender_nonce only");
+                }
+                if (signatureAlgorithm != 1) {
+                    throw new IllegalArgumentException(
+                            "Imported Shanocast table supports RSA PKCS#1 v1.5 only");
+                }
+                if (hashAlgorithm != shanocast.hashAlgorithm) {
+                    throw new IllegalArgumentException(
+                            "Sender hash algorithm does not match the imported Shanocast table");
+                }
+                signature = shanocast.signatureForCurrentWindow();
+            } else {
+                signature = signChallenge(nonce, hashAlgorithm, signatureAlgorithm);
+            }
 
             CastProto.Message authResponse = CastProto.message();
             authResponse.addBytes(1, signature);
@@ -159,7 +178,8 @@ public final class CastTlsIdentity {
                 authResponse.addBytes(3, deviceAuthChain.get(i).getEncoded());
             }
             authResponse.addNumber(4, signatureAlgorithm);
-            if (nonce.length > 0) authResponse.addBytes(5, nonce);
+            // Shanocast's precomputed signatures are tied to the period's TLS
+            // certificate and were captured for nonce-less challenges.
             authResponse.addNumber(6, hashAlgorithm);
 
             CastProto.Message result = CastProto.message();
@@ -167,7 +187,8 @@ public final class CastTlsIdentity {
             Log.i(TAG, "DeviceAuth response: signatureBytes=" + signature.length
                     + " leafCertificateBytes=" + deviceAuthCertificate.getEncoded().length
                     + " intermediateCertificates=" + Math.max(0, deviceAuthChain.size() - 1)
-                    + " credentialSource=" + (importedDeviceAuth ? "IMPORTED" : "LOCAL_FALLBACK")
+                    + " credentialSource=" + (shanocast != null ? "SHANOCAST_PRECOMPUTED"
+                    : importedDeviceAuth ? "IMPORTED" : "LOCAL_FALLBACK")
                     + " signatureAlgorithm=" + signatureAlgorithm
                     + " hashAlgorithm=" + hashAlgorithm);
             return CastProto.encode(result);
@@ -190,6 +211,41 @@ public final class CastTlsIdentity {
     }
 
     public static Identity loadOrCreate(Context context, String deviceName) throws Exception {
+        try {
+            ShanocastPatchBundle.Credentials imported = ShanocastPatchBundle.load(context);
+            if (imported != null && imported.isCurrentWindowAvailable()) {
+                X509Certificate tlsCertificate = imported.createCurrentTlsCertificate();
+                tlsCertificate.checkValidity();
+                tlsCertificate.verify(tlsCertificate.getPublicKey());
+                int index = imported.currentIndex();
+                byte[] sample = imported.signatureForCurrentWindow();
+                Signature verifier = Signature.getInstance(imported.hashAlgorithm == 0
+                        ? "SHA1withRSA" : "SHA256withRSA");
+                verifier.initVerify(imported.authCertificate.getPublicKey());
+                verifier.update(tlsCertificate.getEncoded());
+                if (!verifier.verify(sample)) {
+                    throw new IllegalStateException("Current precomputed signature does not match the active TLS certificate");
+                }
+                List<X509Certificate> tlsChain = new ArrayList<>();
+                tlsChain.add(tlsCertificate);
+                List<X509Certificate> authChain = new ArrayList<>();
+                authChain.add(imported.authCertificate);
+                authChain.add(imported.intermediateCertificate);
+                Log.i(TAG, "Using imported Shanocast profile: window=" + (index + 1)
+                        + "/" + imported.signatureCount()
+                        + " hashAlgorithm=" + imported.hashAlgorithm
+                        + " tlsSerial=" + imported.tlsCertificateSerial
+                        + " tlsSubject=" + tlsCertificate.getSubjectX500Principal());
+                return new Identity(imported.tlsPrivateKey, tlsCertificate, tlsChain,
+                        null, imported.authCertificate, authChain, true, imported);
+            } else if (imported != null) {
+                Log.w(TAG, "Imported Shanocast date table does not cover the current time; using local identity");
+            }
+        } catch (Exception invalidShanocast) {
+            Log.e(TAG, "Imported Shanocast profile unavailable; using local identity",
+                    invalidShanocast);
+        }
+
         File file = new File(context.getFilesDir(), STORE_FILE);
         java.security.KeyStore store = java.security.KeyStore.getInstance("PKCS12");
         if (file.isFile()) {
@@ -234,17 +290,6 @@ public final class CastTlsIdentity {
             }
         }
 
-        CastDeviceAuthBundle.Credentials imported = null;
-        try {
-            imported = CastDeviceAuthBundle.load(context);
-        } catch (Exception invalidImportedBundle) {
-            Log.e(TAG, "Imported DeviceAuth bundle failed validation; retaining local fallback",
-                    invalidImportedBundle);
-        }
-        PrivateKey authKey = imported == null ? entry.key : imported.privateKey;
-        X509Certificate authCertificate = imported == null ? entry.certificate : imported.certificate;
-        List<X509Certificate> authChain = imported == null ? entry.chain : imported.chain;
-
         Log.i(TAG, "Cast TLS identity ready: rsaAlgorithm=" + entry.key.getAlgorithm()
                 + " rsaBits=" + rsaBits(entry.key)
                 + " certificateFingerprint=" + fingerprint(entry.certificate)
@@ -253,10 +298,9 @@ public final class CastTlsIdentity {
                 + " notBefore=" + entry.certificate.getNotBefore()
                 + " notAfter=" + entry.certificate.getNotAfter()
                 + " chainLength=" + entry.chain.size()
-                + " deviceAuthSource=" + (imported == null ? "LOCAL_FALLBACK" : "IMPORTED")
-                + " deviceAuthChainLength=" + authChain.size());
+                + " deviceAuthSource=LOCAL_FALLBACK");
         return new Identity(entry.key, entry.certificate, entry.chain,
-                authKey, authCertificate, authChain, imported != null);
+                entry.key, entry.certificate, entry.chain, false, null);
     }
 
     private static KeyEntry loadOrCreateEntry(java.security.KeyStore store, String alias,
