@@ -128,6 +128,15 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
+    /**
+     * PlaybackEngine.Listener entry point. The router owns delivery of state
+     * events to senders; this callback keeps the player contract satisfied.
+     */
+    @Override
+    public void onStateChanged(PlaybackEngine.State playbackState, String errorMessage) {
+        onPlaybackStateChanged(playbackState, errorMessage);
+    }
+
     private void load(String senderId, int requestId, JSONObject request, List<Outbound> output) {
         JSONObject requestedMedia = request.optJSONObject("media");
         String contentId = requestedMedia == null ? "" : requestedMedia.optString("contentId", "").trim();
