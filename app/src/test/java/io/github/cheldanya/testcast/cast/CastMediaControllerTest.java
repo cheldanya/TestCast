@@ -1,0 +1,118 @@
+package io.github.cheldanya.testcast.cast;
+
+import io.github.cheldanya.testcast.playback.PlaybackEngine;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.List;
+
+import static org.junit.Assert.*;
+
+public class CastMediaControllerTest {
+    @Test
+    public void loadCreatesBufferingSessionAndRepliesToSender() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player, true, () -> 1000L);
+
+        List<CastMediaController.Outbound> result = controller.handle("sender-1",
+                "{\"type\":\"LOAD\",\"requestId\":7,\"autoplay\":true,\"currentTime\":12,"
+                        + "\"media\":{\"contentId\":\"https://media.example/video.mp4\",\"contentType\":\"video/mp4\"}}");
+
+        assertEquals(2, result.size());
+        assertEquals("sender-1", result.get(0).recipient);
+        assertEquals("https://media.example/video.mp4", player.loadedUrl);
+        assertEquals(12_000L, player.startPositionMs);
+
+        JSONObject response = new JSONObject(result.get(0).payload);
+        assertEquals("MEDIA_STATUS", response.getString("type"));
+        JSONArray status = response.getJSONArray("status");
+        assertEquals(1, status.length());
+        assertEquals("BUFFERING", status.getJSONObject(0).getString("playerState"));
+        assertEquals(7, response.getInt("requestId"));
+    }
+
+    @Test
+    public void seekIsClampedToKnownDuration() throws Exception {
+        FakePlayback player = new FakePlayback();
+        player.durationMs = 60_000L;
+        CastMediaController controller = new CastMediaController(player);
+        controller.handle("sender-1", loadRequest());
+
+        List<CastMediaController.Outbound> result = controller.handle("sender-1",
+                "{\"type\":\"SEEK\",\"requestId\":9,\"currentTime\":120}");
+
+        assertEquals(2, result.size());
+        assertEquals(60_000L, player.seekPositionMs);
+    }
+
+    @Test
+    public void commandsWithoutSessionReturnInvalidPlayerState() throws Exception {
+        CastMediaController controller = new CastMediaController(new FakePlayback());
+        List<CastMediaController.Outbound> result = controller.handle("sender-1",
+                "{\"type\":\"PLAY\",\"requestId\":3}");
+        assertEquals(1, result.size());
+        assertEquals("INVALID_PLAYER_STATE", new JSONObject(result.get(0).payload).getString("type"));
+    }
+
+    @Test
+    public void playbackRateIsBounded() {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        controller.handle("sender-1", loadRequest());
+        controller.handle("sender-1", "{\"type\":\"SET_PLAYBACK_RATE\",\"requestId\":4,\"playbackRate\":9}");
+        assertEquals(4.0f, player.playbackRate, 0.0001f);
+    }
+
+    @Test
+    public void routerFansOutStatusOnlyToConnectedSenders() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
+        router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
+                + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-a\\\"}\"}");
+        List<String> responses = router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.media\","
+                + "\"senderId\":\"sender-a\",\"data\":\"{\\\"type\\\":\\\"LOAD\\\","
+                + "\\\"requestId\\\":1,\\\"media\\\":{\\\"contentId\\\":\\\"https://example.test/a.mp4\\\"}}\"}");
+
+        assertEquals(2, responses.size());
+        JSONObject first = new JSONObject(responses.get(0));
+        assertEquals("sender-a", first.getString("senderId"));
+        assertEquals(CastMediaController.MEDIA_NAMESPACE, first.getString("namespace"));
+    }
+
+    private static String loadRequest() {
+        return "{\"type\":\"LOAD\",\"requestId\":1,\"media\":{\"contentId\":\"https://example.test/a.mp4\"}}";
+    }
+
+    private static final class FakePlayback implements PlaybackEngine {
+        String loadedUrl;
+        long startPositionMs;
+        long seekPositionMs;
+        long durationMs = 90_000L;
+        float playbackRate = 1.0f;
+        float volume = 1.0f;
+        boolean muted;
+        boolean playing;
+        Listener listener;
+
+        @Override public void setListener(Listener listener) { this.listener = listener; }
+        @Override public void load(String url, String mimeType, long start, boolean autoplay) {
+            loadedUrl = url; startPositionMs = start; playing = autoplay;
+        }
+        @Override public void play() { playing = true; }
+        @Override public void pause() { playing = false; }
+        @Override public void stop() { playing = false; }
+        @Override public void seekTo(long positionMs) { seekPositionMs = positionMs; }
+        @Override public void setVolume(float value) { volume = value; }
+        @Override public void setMuted(boolean value) { muted = value; }
+        @Override public void setPlaybackRate(float value) { playbackRate = value; }
+        @Override public long getPositionMs() { return seekPositionMs > 0 ? seekPositionMs : startPositionMs; }
+        @Override public long getDurationMs() { return durationMs; }
+        @Override public boolean isPlaying() { return playing; }
+        @Override public State getState() { return State.BUFFERING; }
+        @Override public int getSupportedCommands() {
+            return COMMAND_PLAY_PAUSE | COMMAND_SEEK | COMMAND_SET_VOLUME | COMMAND_SET_MUTED | COMMAND_SET_RATE;
+        }
+        @Override public void release() { }
+    }
+}
