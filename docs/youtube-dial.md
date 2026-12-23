@@ -55,12 +55,12 @@ The following locations in the supplied C listing are useful anchors for future 
 
 | Area | C listing location |
 |---|---|
-| YouTube app registration and DIAL server startup | `FUN_0009dc78`, around line 45,613 |
+| YouTube app registration and DIAL server startup | `FUN_0009dc78`, around line 45,577 |
 | App-launch metadata and additional-data URL handoff | `FUN_0009ddbc` / `FUN_0009e030`, around lines 45,637–45,712 |
-| DIAL server shutdown | `FUN_0009debc`, around line 45,695 |
-| DIAL device-description object | `FUN_0012fc40`, around line 193,278 |
-| DIAL device/server registration | `FUN_0012f600`, around line 193,? |
-| App registry and domain validation | `FUN_00131efc`, `FUN_00132c2c`, `FUN_00132e04`, `FUN_00132e5c`, around lines 195,160–195,515 |
-| HTTP device-description route | `FUN_000aba84`, around line 58,100 |
+| DIAL server shutdown | `FUN_0009debc`, around line 45,688 |
+| DIAL device-description object | `FUN_0012fc40`, around line 193,699 |
+| DIAL device/server registration | `FUN_0012f600`, around line 193,261 |
+| App registry and domain validation | `FUN_00131efc`, `FUN_00132c2c`, `FUN_00132e04`, `FUN_00132e5c`, around lines 195,198–195,439 |
+| HTTP device-description route | `FUN_000aba84`, around line 58,142 |
 
 No proprietary source, binary, signing key or application resource should be copied into this repository.
