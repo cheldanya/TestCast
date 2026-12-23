@@ -62,6 +62,7 @@ public final class CastServer {
     private final Map<String, DataOutputStream> senderOutputs = new ConcurrentHashMap<>();
     private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
     private volatile SSLServerSocket listener;
+    private volatile CastTlsIdentity.Identity activeIdentity;
     private volatile Thread acceptThread;
     private volatile ScheduledExecutorService statusTimer;
     private volatile ApplicationSession application;
@@ -109,22 +110,8 @@ public final class CastServer {
         if (running.get()) return;
         CastTlsIdentity.Identity identity =
                 CastTlsIdentity.loadOrCreate(context, deviceName);
-        SSLServerSocket socket = createBoundListener(identity);
-        socket.setNeedClientAuth(false);
-        List<String> enabledProtocols = new ArrayList<>();
-        List<String> supportedProtocols =
-                java.util.Arrays.asList(socket.getSupportedProtocols());
-        // Prefer modern TLS but retain TLS 1.2 for legacy Cast senders.
-        for (String candidate : new String[]{"TLSv1.3", "TLSv1.2"}) {
-            if (supportedProtocols.contains(candidate)) enabledProtocols.add(candidate);
-        }
-        if (enabledProtocols.isEmpty()) {
-            throw new IllegalStateException("Neither TLS 1.3 nor TLS 1.2 is supported for Cast");
-        }
-        socket.setEnabledProtocols(enabledProtocols.toArray(new String[0]));
-        Log.i(TAG, "Cast TLS compatibility profile enabled: " + enabledProtocols);
-        Log.i(TAG, "Cast TLS enabled cipher suites=" + java.util.Arrays.toString(socket.getEnabledCipherSuites()));
-        Log.i(TAG, "Cast TLS supported cipher suites=" + java.util.Arrays.toString(socket.getSupportedCipherSuites()));
+        SSLServerSocket socket = createConfiguredListener(identity);
+        activeIdentity = identity;
         listener = socket;
         running.set(true);
 
@@ -134,11 +121,64 @@ public final class CastServer {
             return thread;
         });
         statusTimer.scheduleAtFixedRate(this::sendPlaybackTick, 1, 1, TimeUnit.SECONDS);
+        statusTimer.scheduleAtFixedRate(this::refreshShanocastWindow, 30, 30, TimeUnit.SECONDS);
 
-        acceptThread = new Thread(() -> acceptLoop(identity), "TestCast-Cast-Accept");
+        acceptThread = new Thread(this::acceptLoop, "TestCast-Cast-Accept");
         acceptThread.setDaemon(true);
         acceptThread.start();
         Log.i(TAG, "Cast V2 listener active on TCP/" + PORT);
+    }
+
+    private SSLServerSocket createConfiguredListener(CastTlsIdentity.Identity identity)
+            throws Exception {
+        SSLServerSocket socket = createBoundListener(identity);
+        socket.setNeedClientAuth(false);
+        List<String> enabledProtocols = new ArrayList<>();
+        List<String> supportedProtocols =
+                java.util.Arrays.asList(socket.getSupportedProtocols());
+        for (String candidate : new String[]{"TLSv1.3", "TLSv1.2"}) {
+            if (supportedProtocols.contains(candidate)) enabledProtocols.add(candidate);
+        }
+        if (enabledProtocols.isEmpty()) {
+            try { socket.close(); } catch (IOException ignored) { }
+            throw new IllegalStateException("Neither TLS 1.3 nor TLS 1.2 is supported for Cast");
+        }
+        socket.setEnabledProtocols(enabledProtocols.toArray(new String[0]));
+        Log.i(TAG, "Cast TLS compatibility profile enabled: " + enabledProtocols);
+        Log.i(TAG, "Cast TLS enabled cipher suites=" + java.util.Arrays.toString(socket.getEnabledCipherSuites()));
+        Log.i(TAG, "Cast TLS supported cipher suites=" + java.util.Arrays.toString(socket.getSupportedCipherSuites()));
+        return socket;
+    }
+
+    private synchronized void refreshShanocastWindow() {
+        CastTlsIdentity.Identity currentIdentity = activeIdentity;
+        if (!running.get() || currentIdentity == null
+                || !currentIdentity.isShanocastWindowStale()) return;
+        try {
+            CastTlsIdentity.Identity replacementIdentity =
+                    CastTlsIdentity.loadOrCreate(context, deviceName);
+            SSLServerSocket replacementListener = createConfiguredListener(replacementIdentity);
+            SSLServerSocket previousListener = listener;
+
+            activeIdentity = replacementIdentity;
+            listener = replacementListener;
+
+            for (Socket socket : sockets) {
+                try { socket.close(); } catch (IOException ignored) { }
+            }
+            sockets.clear();
+            senderOutputs.clear();
+            application = null;
+            sessionRouter.closeSession();
+
+            if (previousListener != null) {
+                try { previousListener.close(); } catch (IOException ignored) { }
+            }
+            Log.i(TAG, "Shanocast two-day credential window rotated; TLS listener now uses window "
+                    + (replacementIdentity.shanocastWindowIndexForLog() + 1));
+        } catch (Exception error) {
+            Log.e(TAG, "Could not rotate Shanocast TLS identity at date-window boundary", error);
+        }
     }
 
     private SSLServerSocket createBoundListener(CastTlsIdentity.Identity identity)
@@ -163,6 +203,7 @@ public final class CastServer {
 
     public synchronized void stop() {
         running.set(false);
+        activeIdentity = null;
         SSLServerSocket current = listener;
         listener = null;
         if (current != null) {
@@ -234,14 +275,19 @@ public final class CastServer {
         }
     }
 
-    private void acceptLoop(CastTlsIdentity.Identity identity) {
+    private void acceptLoop() {
         while (running.get()) {
+            SSLServerSocket acceptingListener = listener;
+            if (acceptingListener == null) break;
             try {
-                Socket accepted = listener.accept();
+                Socket accepted = acceptingListener.accept();
                 sockets.add(accepted);
+                CastTlsIdentity.Identity identity = activeIdentity;
                 clients.execute(() -> handleClient((SSLSocket) accepted, identity));
             } catch (IOException error) {
-                if (running.get()) Log.e(TAG, "Cast accept failed", error);
+                if (!running.get()) break;
+                if (acceptingListener != listener) continue;
+                Log.e(TAG, "Cast accept failed", error);
                 break;
             } catch (RuntimeException error) {
                 if (running.get()) Log.e(TAG, "Cast client executor failed", error);
