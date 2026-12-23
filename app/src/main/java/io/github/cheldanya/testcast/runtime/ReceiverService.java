@@ -344,9 +344,11 @@ public final class ReceiverService extends Service {
                         + "foreground playback launch anyway");
             }
             Intent intent = new Intent(this, CastPlaybackActivity.class)
+                    // Dedicated taskAffinity on CastPlaybackActivity keeps the sender's
+                    // foreground task underneath. CLEAR_TASK removes any stale player UI
+                    // without bringing TestCast's dashboard to the foreground on exit.
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                            | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             try {
                 startActivity(intent);
                 Log.i(TAG, "Full-screen Cast playback surface requested");
