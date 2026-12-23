@@ -217,7 +217,7 @@ public final class ShanocastPatchBundle {
                 foundHash = 1;
             }
         }
-        if (foundSerial < 0) {
+        if (foundHash < 0) {
             throw new IllegalArgumentException("Подпись Shanocast не совпала с TLS-сертификатом Shanocast (serial=0x"
                     + Integer.toHexString(TLS_CERTIFICATE_SERIAL)
                     + ", SHA1withRSA, без keyUsage). Проверь формат patch и дату устройства.");
