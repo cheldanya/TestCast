@@ -29,9 +29,7 @@ public final class CastPlaybackActivity extends Activity {
 
     private final Player.Listener playbackListener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int state) {
-            if (state == Player.STATE_ENDED) runOnUiThread(() -> {
-                if (!isFinishing()) finish();
-            });
+            if (state == Player.STATE_ENDED) closePlaybackTask();
         }
     };
 
@@ -93,6 +91,22 @@ public final class CastPlaybackActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if(playerView!=null)playerView.requestFocus();
+    }
+
+    /**
+     * The playback surface runs in its own task. Removing that task restores
+     * whichever application was in front before the Cast session started.
+     */
+    private void closePlaybackTask() {
+        runOnUiThread(() -> {
+            if (!isFinishing()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    finishAndRemoveTask();
+                } else {
+                    finish();
+                }
+            }
+        });
     }
 
     private void attachPlayer() {
