@@ -65,12 +65,13 @@ public final class CastTlsIdentity {
         private final List<X509Certificate> deviceAuthChain;
         private final boolean importedDeviceAuth;
         private final ShanocastPatchBundle.Credentials shanocast;
+        private final int shanocastWindowIndex;
 
         Identity(PrivateKey privateKey, X509Certificate certificate,
                  List<X509Certificate> certificateChain,
                  PrivateKey deviceAuthPrivateKey, X509Certificate deviceAuthCertificate,
                  List<X509Certificate> deviceAuthChain, boolean importedDeviceAuth,
-                 ShanocastPatchBundle.Credentials shanocast) {
+                 ShanocastPatchBundle.Credentials shanocast, int shanocastWindowIndex) {
             this.privateKey = privateKey;
             this.certificate = certificate;
             this.certificateChain = certificateChain;
@@ -79,6 +80,7 @@ public final class CastTlsIdentity {
             this.deviceAuthChain = deviceAuthChain;
             this.importedDeviceAuth = importedDeviceAuth;
             this.shanocast = shanocast;
+            this.shanocastWindowIndex = shanocastWindowIndex;
         }
 
         public SSLContext createSslContext() throws Exception {
@@ -157,7 +159,7 @@ public final class CastTlsIdentity {
                     throw new IllegalArgumentException(
                             "Imported Shanocast table supports DeviceAuth challenges without sender_nonce only");
                 }
-                if (signatureAlgorithm != 1) {
+                if (signatureAlgorithm != 0 && signatureAlgorithm != 1) {
                     throw new IllegalArgumentException(
                             "Imported Shanocast table supports RSA PKCS#1 v1.5 only");
                 }
@@ -165,7 +167,7 @@ public final class CastTlsIdentity {
                     throw new IllegalArgumentException(
                             "Sender hash algorithm does not match the imported Shanocast table");
                 }
-                signature = shanocast.signatureForCurrentWindow();
+                signature = shanocast.signatureForWindow(shanocastWindowIndex);
             } else {
                 signature = signChallenge(nonce, hashAlgorithm, signatureAlgorithm);
             }
@@ -240,7 +242,7 @@ public final class CastTlsIdentity {
                         + " tlsSerial=" + imported.tlsCertificateSerial
                         + " tlsSubject=" + tlsCertificate.getSubjectX500Principal());
                 return new Identity(imported.tlsPrivateKey, tlsCertificate, tlsChain,
-                        null, imported.authCertificate, authChain, true, imported);
+                        null, imported.authCertificate, authChain, true, imported, index);
             } else if (imported != null) {
                 Log.w(TAG, "Imported Shanocast date table does not cover the current time; using local identity");
             }
@@ -303,7 +305,7 @@ public final class CastTlsIdentity {
                 + " chainLength=" + entry.chain.size()
                 + " deviceAuthSource=LOCAL_FALLBACK");
         return new Identity(entry.key, entry.certificate, entry.chain,
-                entry.key, entry.certificate, entry.chain, false, null);
+                entry.key, entry.certificate, entry.chain, false, null, -1);
     }
 
     private static KeyEntry loadOrCreateEntry(java.security.KeyStore store, String alias,
