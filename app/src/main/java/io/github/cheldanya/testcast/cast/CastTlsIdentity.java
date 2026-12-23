@@ -179,7 +179,10 @@ public final class CastTlsIdentity {
             }
             authResponse.addNumber(4, signatureAlgorithm);
             // Shanocast's precomputed signatures are tied to the period's TLS
-            // certificate and were captured for nonce-less challenges.
+            // certificate and are only valid for nonce-less challenges.
+            if (shanocast == null && nonce.length > 0) {
+                authResponse.addBytes(5, nonce);
+            }
             authResponse.addNumber(6, hashAlgorithm);
 
             CastProto.Message result = CastProto.message();
@@ -278,7 +281,7 @@ public final class CastTlsIdentity {
                 ? "TestCast" : deviceName.trim();
         KeyEntry entry = loadOrCreateEntry(store, IDENTITY_ALIAS, name);
         // Remove the unused legacy alias from the earlier local-identity experiment.
-        // Imported DeviceAuth credentials live in their own app-private PKCS#12 file.
+        // Optional Shanocast profile is stored separately in encrypted app-private storage.
         if (store.containsAlias(OLD_EXTRA_AUTH_ALIAS)) {
             store.deleteEntry(OLD_EXTRA_AUTH_ALIAS);
             Log.i(TAG, "Removed obsolete legacy DeviceAuth alias");
