@@ -102,7 +102,7 @@ public final class CastDeviceAuthBundle {
         try {
             imported = source.getKey(selectedAlias, sourceKeyPassword);
         } finally {
-            java.util.Arrays.fill(sourceKeyPassword, '\\0');
+            java.util.Arrays.fill(sourceKeyPassword, '\0');
         }
         if (!(imported instanceof PrivateKey)) {
             throw new IllegalArgumentException("Запись не содержит закрытый ключ");
