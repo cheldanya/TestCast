@@ -112,8 +112,13 @@ public final class ShanocastPatchBundle {
         }
 
         public byte[] signatureForCurrentWindow() {
-            int index = currentIndex();
-            if (index < 0) throw new IllegalStateException("Shanocast signature date window is unavailable");
+            return signatureForWindow(currentIndex());
+        }
+
+        public byte[] signatureForWindow(int index) {
+            if (index < 0 || index >= signatureCount()) {
+                throw new IllegalStateException("Shanocast signature date window is unavailable");
+            }
             int offset = index * SIGNATURE_BYTES;
             return java.util.Arrays.copyOfRange(signatures, offset, offset + SIGNATURE_BYTES);
         }
