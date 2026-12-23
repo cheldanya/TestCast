@@ -133,6 +133,10 @@ public final class CastTlsIdentity {
             return shanocast != null && shanocast.currentIndex() != shanocastWindowIndex;
         }
 
+        public int shanocastWindowIndexForLog() {
+            return shanocastWindowIndex;
+        }
+
         public byte[] createDeviceAuthResponse(byte[] challengePayload) throws Exception {
             byte[] payload = challengePayload == null ? new byte[0] : challengePayload;
             byte[] challengeBytes;
