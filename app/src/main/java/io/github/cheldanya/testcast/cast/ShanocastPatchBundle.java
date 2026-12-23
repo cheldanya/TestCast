@@ -351,13 +351,14 @@ public final class ShanocastPatchBundle {
 
     private static byte[] parseArray(String patch, String name) {
         String[] lines = patch.split("\\r?\\n");
-        String prefix = "+static unsigned char " + name + "[] = {";
+        Pattern declaration = Pattern.compile("^\\+static (?:const\\s+)?(?:unsigned char|uint8_t)\\s+"
+                + Pattern.quote(name) + "\\[\\]\\s*=\\s*\\{$");
         boolean active = false;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         Pattern hex = Pattern.compile("0x([0-9a-fA-F]{2})");
         for (String line : lines) {
             String trimmed = line.trim();
-            if (!active && trimmed.equals(prefix)) {
+            if (!active && declaration.matcher(trimmed).matches()) {
                 active = true;
                 continue;
             }
