@@ -160,7 +160,12 @@ public final class CastTlsIdentity {
                     ? CastProto.message() : CastProto.parse(challengeBytes);
             byte[] nonce = challenge.bytes(2);
             int signatureAlgorithm = (int) challenge.number(1, 1);
-            int hashAlgorithm = (int) challenge.number(3, 0);
+            boolean hashAlgorithmSpecified = challenge.hasField(3);
+            // Empty legacy challenges omit hash_algorithm. Shanocast's precomputed
+            // signatures are SHA-256, so declare that verified digest in the response
+            // instead of silently inheriting proto2's SHA-1 default.
+            int hashAlgorithm = (int) challenge.number(3,
+                    shanocast != null ? shanocast.hashAlgorithm : 0);
             final byte[] signature;
             if (shanocast != null) {
                 if (nonce.length != 0) {
@@ -171,9 +176,13 @@ public final class CastTlsIdentity {
                     throw new IllegalArgumentException(
                             "Imported Shanocast table supports RSA PKCS#1 v1.5 only");
                 }
-                if (hashAlgorithm != shanocast.hashAlgorithm) {
+                if (hashAlgorithmSpecified && hashAlgorithm != shanocast.hashAlgorithm) {
                     throw new IllegalArgumentException(
                             "Sender hash algorithm does not match the imported Shanocast table");
+                }
+                if (!hashAlgorithmSpecified) {
+                    Log.i(TAG, "DeviceAuth challenge omitted hash_algorithm; "
+                            + "using imported profile hashAlgorithm=" + shanocast.hashAlgorithm);
                 }
                 signature = shanocast.signatureForWindow(shanocastWindowIndex);
             } else {
