@@ -168,9 +168,13 @@ public final class CastTlsIdentity {
                     shanocast != null ? shanocast.hashAlgorithm : 0);
             final byte[] signature;
             if (shanocast != null) {
+                // Shanocast deliberately ignores sender_nonce and returns its
+                // precomputed signature over the active TLS certificate only.
+                // This mirrors its compatibility behavior for senders that require
+                // a nonce but accept the corresponding nonce-less AuthResponse.
                 if (nonce.length != 0) {
-                    throw new IllegalArgumentException(
-                            "Imported Shanocast table supports DeviceAuth challenges without sender_nonce only");
+                    Log.i(TAG, "Ignoring sender_nonce for imported Shanocast DeviceAuth profile"
+                            + " (bytes=" + nonce.length + ")");
                 }
                 if (signatureAlgorithm != 0 && signatureAlgorithm != 1) {
                     throw new IllegalArgumentException(
