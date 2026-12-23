@@ -1,41 +1,54 @@
 # TestCast
 
-**Independent Android TV media receiver — clean-room implementation.**
+**Android TV first: an independent Cast receiver with YouTube DIAL launch support.**
 
-TestCast is a new implementation built around the observable receiver behavior and protocol roles documented during analysis of the supplied Android application package. It does not redistribute decompiled source, application resources, signing material, or native binaries from that package.
+TestCast is a clean-room implementation based on observable protocol behavior and a documented analysis of a supplied Android receiver package. It does not redistribute decompiled source, application resources, signing material or native binaries.
+
+## Project scope
+
+Only two network-facing receiver roles are in scope:
+
+1. **Google Cast receiver** — Cast discovery, Cast V2 transport and authentication, sender sessions, receiver/media namespaces and playback through AndroidX Media3.
+2. **YouTube DIAL integration** — the DIAL discovery and app-launch path needed for the YouTube receiver only. This is not a general-purpose DIAL framework and does not promise launch support for arbitrary DIAL applications.
+
+The Cast namespace `urn:x-cast:com.google.youtube.mdx` is part of the Cast channel layer. It is distinct from the separate YouTube DIAL/SSDP launch path.
+
+### Explicitly out of scope
+
+DLNA/DMR, DLNA media browsing, AirPlay video/audio/mirroring, SMB browsing and generic DIAL support for third-party applications are not planned.
 
 ## Goals
 
 - Android TV first: remote-control navigation, landscape playback, foreground operation and recovery after network changes.
-- One receiver runtime with separately managed protocol adapters.
-- A single playback layer based on AndroidX Media3, with protocol-neutral playback state.
-- Explicit, testable session handling: request routing, playback status, media tracks, volume, seeking and errors.
+- One receiver runtime, with Cast and YouTube DIAL components having explicit lifecycle boundaries.
+- One AndroidX Media3 playback layer with protocol-neutral playback state.
+- Testable Cast session handling: request routing, playback status, volume, seeking, errors and sender lifecycle.
 - No dependency on closed native media libraries.
 
 ## Recovered behavior inventory
 
-| Role | Recovered behavior | Implementation status |
+| Component | Observed behavior | TestCast status |
 |---|---|---|
-| Cast receiver | Sender sessions; media namespace commands; playback status and track metadata | Media controller and session router scaffolded; network/TLS transport not yet connected |
-| DLNA renderer (DMR) | Receives media commands from a controller | Planned |
-| AirPlay video and mirroring | Video/image receiving and display configuration | Planned |
-| AirPlay audio | Audio sessions and latency setting | Planned |
-| DIAL | Device discovery and app launch | Planned |
-| DLNA media browser/client | Browse remote media servers | Planned |
-| SMB browser/client | Browse network shares | Planned |
-| Playback | Built-in player, track selection, subtitles, seek, volume and playback-engine fallback | Media3 engine scaffolded |
+| Cast discovery | `_googlecast._tcp` DNS-SD registration and Cast TXT/device identity | Not enabled; discovery waits for a working transport |
+| Cast V2 | Connection, heartbeat, system, receiver and media channel roles; Device Auth protobuf messages | Transport/authentication not yet connected |
+| Cast media | `GET_STATUS`, `LOAD`, `PLAY`, `PAUSE`, `STOP`, `SEEK`, volume and playback-rate handling | Media controller and session router scaffolded |
+| YouTube DIAL | DIAL SSDP device description, YouTube app registration, YouTube-domain restriction and local `dial_data` URL | Behavior mapped; clean-room DIAL adapter not yet implemented |
+| Playback | Built-in player, prepare/buffering state, position, duration, volume and playback controls | Media3 engine scaffolded |
 
-The supplied build also shows persistent receiver settings, device naming, per-protocol enable switches, boot/network lifecycle handling, Wi-Fi multicast locking and a foreground playback service.
+The reference library also contains identifiers for the Cast YouTube MDX namespace. That identifier is recorded as Cast-channel evidence; it does not expand the project into additional receiver protocols.
 
 ## Architecture
 
-- `app/`: Android TV entry point and foreground runtime.
+- `app/`: Android TV entry point.
 - `playback/`: Media3-backed playback abstraction.
-- `cast/`: Cast media state machine and sender-session routing.
-- `runtime/`: lifecycle and protocol coordination.
+- `cast/`: Cast channel transport, session routing and media state machine.
+- `dial/youtube/`: YouTube-only DIAL discovery and launch integration.
+- `runtime/`: foreground service and lifecycle coordination.
 - `docs/`: recovered behavior inventory and implementation decisions.
 
-The protocol ingress is deliberately not advertised yet. A device that appears in a sender picker but cannot complete TLS, framing, authentication and media control is not considered a working receiver.
+The Cast receiver must not publish a DNS-SD record until TLS, Cast V2 framing, authentication and the required namespaces work end to end. A selectable but unusable receiver entry is not considered a completed milestone.
+
+YouTube DIAL remains a separate launch path. Its implementation must stay limited to the YouTube application and must not silently grow into a generic DIAL application platform.
 
 ## Build
 
@@ -54,4 +67,4 @@ The new implementation is licensed under MIT. Third-party dependencies retain th
 
 ## Development status
 
-This initial source baseline establishes the Android TV project and an independently implemented playback/session core. It is not yet a drop-in receiver and does not claim compatibility with every sender. Transport, discovery and protocol-specific integration are tracked separately.
+This source baseline establishes the Android TV project and an independent playback/session core. Cast media handling exists above the transport layer, but Cast TLS, protobuf framing, Device Auth and discovery are not yet integrated. YouTube DIAL behavior has been partially mapped from the provided binary, but the clean-room SSDP and YouTube app-launch endpoints still need implementation and tests.
