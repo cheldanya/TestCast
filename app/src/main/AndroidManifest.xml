@@ -47,7 +47,9 @@
             android:name=".playback.CastPlaybackActivity"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
             android:exported="false"
-            android:launchMode="singleTop"
+            android:taskAffinity="io.github.cheldanya.testcast.playback"
+            android:excludeFromRecents="true"
+            android:launchMode="standard"
             android:screenOrientation="landscape" />
 
         <activity
