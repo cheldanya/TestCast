@@ -63,7 +63,7 @@ public final class ShanocastPatchBundle {
     private static final int SIGNATURE_BYTES = 256;
     private static final long START_EPOCH_SECONDS = 1692057600L;
     private static final int WINDOW_SECONDS = 2 * 24 * 60 * 60;
-    private static final int TLS_CERTIFICATE_DURATION_SECONDS = 3 * 24 * 60 * 60;
+    private static final int TLS_CERTIFICATE_DURATION_SECONDS = WINDOW_SECONDS;
     private static final String TLS_COMMON_NAME = "4aa9ca2e-c340-11ea-8000-18ba395587df";
     private static final BouncyCastleProvider BC = new BouncyCastleProvider();
 
