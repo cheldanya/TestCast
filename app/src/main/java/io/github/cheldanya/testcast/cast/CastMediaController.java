@@ -1,0 +1,489 @@
+package io.github.cheldanya.testcast.cast;
+
+import io.github.cheldanya.testcast.playback.PlaybackEngine;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Cast media-namespace state machine.
+ * It is transport-independent: a Cast V2 adapter supplies JSON payloads and
+ * routes the returned messages to sender IDs.
+ */
+public final class CastMediaController implements PlaybackEngine.Listener {
+    public static final String MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media";
+    private static final long BUFFERING_TIMEOUT_MS = 30_000L;
+
+    public interface Clock {
+        long nowMs();
+    }
+
+    public static final class Outbound {
+        public final String recipient;
+        public final String excludeRecipient;
+        public final String payload;
+
+        private Outbound(String recipient, String excludeRecipient, String payload) {
+            this.recipient = recipient;
+            this.excludeRecipient = excludeRecipient;
+            this.payload = payload;
+        }
+
+        static Outbound to(String recipient, String payload) {
+            return new Outbound(recipient, null, payload);
+        }
+
+        static Outbound broadcast(String excludeRecipient, String payload) {
+            return new Outbound(null, excludeRecipient, payload);
+        }
+
+        static Outbound everyone(String payload) {
+            return new Outbound(null, null, payload);
+        }
+    }
+
+    public enum State { IDLE, BUFFERING, PLAYING, PAUSED }
+
+    private final PlaybackEngine player;
+    private final Clock clock;
+    private final boolean emitStateEvents;
+    private State state = State.IDLE;
+    private JSONObject media = new JSONObject();
+    private boolean active;
+    private boolean prepared;
+    private boolean autoplay = true;
+    private boolean muted;
+    private float volume = 1.0f;
+    private float playbackRate = 1.0f;
+    private String idleReason = "NONE";
+    private String loadSender = "";
+    private int loadRequestId;
+    private int mediaSessionId;
+    private long bufferingStartedAt;
+    private long pendingStartMs;
+    private int startSeekAttempts;
+    private long lastPositionMs;
+    private Long positionOverrideMs;
+
+    public CastMediaController(PlaybackEngine player, boolean emitStateEvents, Clock clock) {
+        this.player = player;
+        this.emitStateEvents = emitStateEvents;
+        this.clock = clock;
+    }
+
+    public CastMediaController(PlaybackEngine player) {
+        this(player, true, System::currentTimeMillis);
+    }
+
+    public synchronized boolean isActive() {
+        return active;
+    }
+
+    /** Handles one decoded media-namespace JSON payload. */
+    public synchronized List<Outbound> handle(String senderId, String jsonPayload) {
+        List<Outbound> output = new ArrayList<>();
+        final JSONObject request;
+        try {
+            request = new JSONObject(jsonPayload);
+        } catch (JSONException malformed) {
+            output.add(Outbound.to(senderId, invalidRequest(0)));
+            return output;
+        }
+
+        int requestId = request.optInt("requestId", 0);
+        String type = request.optString("type", "");
+        switch (type) {
+            case "GET_STATUS":
+                output.add(Outbound.to(senderId, status(requestId, active)));
+                break;
+            case "LOAD":
+                load(senderId, requestId, request, output);
+                break;
+            case "PLAY":
+            case "PAUSE":
+                playPause(senderId, requestId, "PLAY".equals(type), output);
+                break;
+            case "STOP":
+                stop(senderId, requestId, output);
+                break;
+            case "SEEK":
+                seek(senderId, requestId, request, output);
+                break;
+            case "SET_VOLUME":
+                setVolume(senderId, requestId, request, output);
+                break;
+            case "SET_PLAYBACK_RATE":
+                setPlaybackRate(senderId, requestId, request, output);
+                break;
+            case "EDIT_TRACKS_INFO":
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                break;
+            default:
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                break;
+        }
+        return output;
+    }
+
+    private void load(String senderId, int requestId, JSONObject request, List<Outbound> output) {
+        JSONObject requestedMedia = request.optJSONObject("media");
+        String contentId = requestedMedia == null ? "" : requestedMedia.optString("contentId", "").trim();
+        if (contentId.isEmpty()) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+            return;
+        }
+
+        boolean wasActive = active;
+        if (!wasActive) mediaSessionId++;
+        double startSeconds = request.optDouble("currentTime", 0.0d);
+        if (Double.isNaN(startSeconds) || Double.isInfinite(startSeconds) || startSeconds < 0.0d) {
+            startSeconds = 0.0d;
+        }
+        pendingStartMs = secondsToMs(startSeconds);
+        lastPositionMs = pendingStartMs;
+        positionOverrideMs = null;
+        startSeekAttempts = 0;
+        autoplay = request.optBoolean("autoplay", true);
+        media = deepCopy(requestedMedia);
+        active = true;
+        prepared = false;
+        state = State.BUFFERING;
+        idleReason = "NONE";
+        bufferingStartedAt = clock.nowMs();
+        playbackRate = 1.0f;
+        loadSender = senderId == null ? "" : senderId;
+        loadRequestId = requestId;
+
+        try {
+            player.setPlaybackRate(1.0f);
+            player.load(contentId, media.optString("contentType", ""), pendingStartMs, autoplay);
+            output.add(Outbound.to(senderId, status(requestId, true)));
+            output.add(Outbound.broadcast(senderId, status(0, true)));
+        } catch (RuntimeException failure) {
+            safeStop();
+            endSession("ERROR");
+            output.add(Outbound.to(senderId, simple("LOAD_FAILED", requestId)));
+        }
+    }
+
+    private void playPause(String senderId, int requestId, boolean play, List<Outbound> output) {
+        if (!active) {
+            output.add(Outbound.to(senderId, simple("INVALID_PLAYER_STATE", requestId)));
+            return;
+        }
+        if ((player.getSupportedCommands() & PlaybackEngine.COMMAND_PLAY_PAUSE) == 0) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+            return;
+        }
+        if (!play && !prepared) {
+            output.add(Outbound.to(senderId, status(requestId, true)));
+            return;
+        }
+        try {
+            if (play) player.play(); else player.pause();
+            autoplay = play;
+            if (prepared) state = play ? State.PLAYING : State.PAUSED;
+            changed(senderId, requestId, output);
+        } catch (RuntimeException failure) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+        }
+    }
+
+    private void seek(String senderId, int requestId, JSONObject request, List<Outbound> output) {
+        if (!active) {
+            output.add(Outbound.to(senderId, simple("INVALID_PLAYER_STATE", requestId)));
+            return;
+        }
+        if ((player.getSupportedCommands() & PlaybackEngine.COMMAND_SEEK) == 0) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+            return;
+        }
+        double seconds = request.optDouble("currentTime", Double.NaN);
+        if (Double.isNaN(seconds) || Double.isInfinite(seconds)) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+            return;
+        }
+        long target = secondsToMs(Math.max(0.0d, seconds));
+        long duration = player.getDurationMs();
+        if (duration >= 0L) target = Math.min(target, duration);
+        String resume = request.optString("resumeState", "");
+        Boolean resumePlaying = "PLAYBACK_START".equals(resume) ? Boolean.TRUE
+                : "PLAYBACK_PAUSE".equals(resume) ? Boolean.FALSE : null;
+        try {
+            player.seekTo(target);
+            if (resumePlaying != null) {
+                if (resumePlaying) player.play(); else player.pause();
+                autoplay = resumePlaying;
+                if (prepared) state = resumePlaying ? State.PLAYING : State.PAUSED;
+            }
+            positionOverrideMs = target;
+            pendingStartMs = 0L;
+            changed(senderId, requestId, output);
+        } catch (RuntimeException failure) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+        }
+    }
+
+    private void setVolume(String senderId, int requestId, JSONObject request, List<Outbound> output) {
+        if (!active) {
+            output.add(Outbound.to(senderId, simple("INVALID_PLAYER_STATE", requestId)));
+            return;
+        }
+        JSONObject volumeObject = request.optJSONObject("volume");
+        boolean changed = false;
+        if (volumeObject != null && volumeObject.has("level")) {
+            if ((player.getSupportedCommands() & PlaybackEngine.COMMAND_SET_VOLUME) == 0) {
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                return;
+            }
+            double value = volumeObject.optDouble("level", Double.NaN);
+            if (Double.isNaN(value) || Double.isInfinite(value)) {
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                return;
+            }
+            try {
+                volume = (float) Math.max(0.0d, Math.min(1.0d, value));
+                player.setVolume(volume);
+                changed = true;
+            } catch (RuntimeException failure) {
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                return;
+            }
+        }
+        if (volumeObject != null && volumeObject.has("muted")) {
+            if ((player.getSupportedCommands() & PlaybackEngine.COMMAND_SET_MUTED) == 0) {
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                return;
+            }
+            try {
+                muted = volumeObject.optBoolean("muted", false);
+                player.setMuted(muted);
+                changed = true;
+            } catch (RuntimeException failure) {
+                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                return;
+            }
+        }
+        if (changed) changed(senderId, requestId, output);
+        else output.add(Outbound.to(senderId, invalidRequest(requestId)));
+    }
+
+    private void setPlaybackRate(String senderId, int requestId, JSONObject request, List<Outbound> output) {
+        if (!active) {
+            output.add(Outbound.to(senderId, simple("INVALID_PLAYER_STATE", requestId)));
+            return;
+        }
+        if ((player.getSupportedCommands() & PlaybackEngine.COMMAND_SET_RATE) == 0) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+            return;
+        }
+        double requested = request.optDouble("playbackRate", Double.NaN);
+        if (Double.isNaN(requested) || Double.isInfinite(requested)) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+            return;
+        }
+        playbackRate = (float) Math.max(0.25d, Math.min(4.0d, requested));
+        try {
+            player.setPlaybackRate(playbackRate);
+            changed(senderId, requestId, output);
+        } catch (RuntimeException failure) {
+            output.add(Outbound.to(senderId, invalidRequest(requestId)));
+        }
+    }
+
+    private void stop(String senderId, int requestId, List<Outbound> output) {
+        if (!active) {
+            output.add(Outbound.to(senderId, simple("INVALID_PLAYER_STATE", requestId)));
+            return;
+        }
+        rememberPosition();
+        safeStop();
+        endSession("CANCELLED");
+        output.add(Outbound.to(senderId, status(requestId, true)));
+        output.add(Outbound.broadcast(senderId, status(0, true)));
+    }
+
+    public synchronized List<Outbound> onPlaybackStateChanged(PlaybackEngine.State playbackState, String error) {
+        List<Outbound> output = new ArrayList<>();
+        if (!active) return output;
+
+        switch (playbackState) {
+            case READY:
+                boolean wasPrepared = prepared;
+                prepared = true;
+                state = autoplay ? State.PLAYING : State.PAUSED;
+                if (!wasPrepared && pendingStartMs > 0L) attemptInitialSeek();
+                if (emitStateEvents && (!wasPrepared || state != State.BUFFERING)) {
+                    output.add(Outbound.everyone(status(0, true)));
+                }
+                break;
+            case BUFFERING:
+                if (state != State.BUFFERING) {
+                    state = State.BUFFERING;
+                    bufferingStartedAt = clock.nowMs();
+                    if (emitStateEvents) output.add(Outbound.everyone(status(0, true)));
+                }
+                break;
+            case ENDED:
+                rememberPosition();
+                endSession("FINISHED");
+                if (emitStateEvents) output.add(Outbound.everyone(status(0, true)));
+                break;
+            case ERROR:
+                if (!prepared) output.add(Outbound.to(loadSender, simple("LOAD_FAILED", loadRequestId)));
+                rememberPosition();
+                endSession("ERROR");
+                output.add(Outbound.everyone(status(0, true)));
+                break;
+            case IDLE:
+            default:
+                break;
+        }
+        return output;
+    }
+
+    public synchronized List<Outbound> tick() {
+        List<Outbound> output = new ArrayList<>();
+        if (!active) return output;
+
+        if (prepared && pendingStartMs > 0L && (state == State.PLAYING || state == State.PAUSED)) {
+            long position = player.getPositionMs();
+            if (position >= Math.max(0L, pendingStartMs - 2_000L) || startSeekAttempts >= 10) {
+                pendingStartMs = 0L;
+            } else {
+                attemptInitialSeek();
+            }
+        }
+
+        if (state == State.BUFFERING && clock.nowMs() - bufferingStartedAt >= BUFFERING_TIMEOUT_MS) {
+            if (!prepared) output.add(Outbound.to(loadSender, simple("LOAD_FAILED", loadRequestId)));
+            safeStop();
+            endSession("ERROR");
+            output.add(Outbound.everyone(status(0, true)));
+        } else if (state == State.PLAYING) {
+            positionOverrideMs = null;
+            if (emitStateEvents) output.add(Outbound.everyone(status(0, true)));
+        }
+        return output;
+    }
+
+    public synchronized void onSessionClosed() {
+        if (!active) return;
+        rememberPosition();
+        safeStop();
+        endSession("CANCELLED");
+    }
+
+    private void attemptInitialSeek() {
+        long position = player.getPositionMs();
+        if (position >= Math.max(0L, pendingStartMs - 2_000L)) {
+            pendingStartMs = 0L;
+            return;
+        }
+        startSeekAttempts++;
+        try {
+            player.seekTo(pendingStartMs);
+        } catch (RuntimeException ignored) {
+            // Playback may not have a seekable timeline yet; tick() retries a bounded number of times.
+        }
+    }
+
+    private void rememberPosition() {
+        long position = player.getPositionMs();
+        if (position > 0L) lastPositionMs = position;
+    }
+
+    private void safeStop() {
+        try { player.stop(); } catch (RuntimeException ignored) { }
+    }
+
+    private void endSession(String reason) {
+        state = State.IDLE;
+        idleReason = reason;
+        active = false;
+        prepared = false;
+        positionOverrideMs = null;
+        pendingStartMs = 0L;
+    }
+
+    private void changed(String senderId, int requestId, List<Outbound> output) {
+        output.add(Outbound.to(senderId, status(requestId, true)));
+        output.add(Outbound.broadcast(senderId, status(0, true)));
+    }
+
+    private String status(int requestId, boolean includeSession) {
+        try {
+            JSONObject response = new JSONObject();
+            response.put("type", "MEDIA_STATUS");
+            response.put("requestId", requestId);
+            JSONArray entries = new JSONArray();
+            if (includeSession && media != null && media.length() > 0) entries.put(statusEntry());
+            response.put("status", entries);
+            return response.toString();
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private JSONObject statusEntry() throws JSONException {
+        JSONObject entry = new JSONObject();
+        entry.put("mediaSessionId", mediaSessionId);
+        entry.put("playbackRate", playbackRate);
+        entry.put("playerState", state.name());
+        long current = positionOverrideMs != null ? positionOverrideMs : currentPosition();
+        if (pendingStartMs > 0L && current < pendingStartMs - 2_000L) current = pendingStartMs;
+        if (state == State.IDLE) current = lastPositionMs;
+        else lastPositionMs = current;
+        entry.put("currentTime", round3(current / 1000.0d));
+        entry.put("supportedMediaCommands", player.getSupportedCommands());
+
+        JSONObject volumeObject = new JSONObject();
+        volumeObject.put("level", volume);
+        volumeObject.put("muted", muted);
+        entry.put("volume", volumeObject);
+
+        JSONObject mediaCopy = deepCopy(media);
+        long duration = player.getDurationMs();
+        if (duration > 0L) mediaCopy.put("duration", duration / 1000.0d);
+        entry.put("media", mediaCopy);
+        entry.put("activeTrackIds", new JSONArray());
+        if (state == State.IDLE) entry.put("idleReason", idleReason);
+        return entry;
+    }
+
+    private long currentPosition() {
+        try { return Math.max(0L, player.getPositionMs()); }
+        catch (RuntimeException ignored) { return 0L; }
+    }
+
+    private static JSONObject deepCopy(JSONObject source) {
+        try { return new JSONObject(source.toString()); }
+        catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static long secondsToMs(double seconds) {
+        if (seconds <= 0.0d) return 0L;
+        double millis = seconds * 1000.0d;
+        return millis >= Long.MAX_VALUE ? Long.MAX_VALUE : (long) millis;
+    }
+
+    private static double round3(double value) {
+        return Math.round(value * 1000.0d) / 1000.0d;
+    }
+
+    private static String invalidRequest(int requestId) {
+        try {
+            return new JSONObject().put("type", "INVALID_REQUEST")
+                    .put("requestId", requestId).put("reason", "INVALID_COMMAND").toString();
+        } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static String simple(String type, int requestId) {
+        try {
+            return new JSONObject().put("type", type).put("requestId", requestId).toString();
+        } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+}
