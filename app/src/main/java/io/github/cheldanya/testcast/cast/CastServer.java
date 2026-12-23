@@ -157,12 +157,16 @@ public final class CastServer {
         try {
             CastTlsIdentity.Identity replacementIdentity =
                     CastTlsIdentity.loadOrCreate(context, deviceName);
-            SSLServerSocket replacementListener = createConfiguredListener(replacementIdentity);
+            SSLServerSocket replacementListener = createUnboundConfiguredListener(replacementIdentity);
             SSLServerSocket previousListener = listener;
 
-            activeIdentity = replacementIdentity;
-            listener = replacementListener;
-
+            // Release TCP/8009 before binding the replacement socket. The accept
+            // loop waits briefly while listener == null and then continues on the
+            // replacement without destroying the shared client executor.
+            listener = null;
+            if (previousListener != null) {
+                try { previousListener.close(); } catch (IOException ignored) { }
+            }
             for (Socket socket : sockets) {
                 try { socket.close(); } catch (IOException ignored) { }
             }
@@ -171,14 +175,43 @@ public final class CastServer {
             application = null;
             sessionRouter.closeSession();
 
-            if (previousListener != null) {
-                try { previousListener.close(); } catch (IOException ignored) { }
+            try {
+                replacementListener.bind(new java.net.InetSocketAddress(
+                        InetAddress.getByName("0.0.0.0"), PORT), 32);
+            } catch (BindException conflict) {
+                try { replacementListener.close(); } catch (IOException ignored) { }
+                if (!PortReclaimer.reclaimTcp(PORT)) throw conflict;
+                replacementListener = createUnboundConfiguredListener(replacementIdentity);
+                replacementListener.bind(new java.net.InetSocketAddress(
+                        InetAddress.getByName("0.0.0.0"), PORT), 32);
             }
+            activeIdentity = replacementIdentity;
+            listener = replacementListener;
             Log.i(TAG, "Shanocast two-day credential window rotated; TLS listener now uses window "
                     + (replacementIdentity.shanocastWindowIndexForLog() + 1));
         } catch (Exception error) {
             Log.e(TAG, "Could not rotate Shanocast TLS identity at date-window boundary", error);
         }
+    }
+
+    private SSLServerSocket createUnboundConfiguredListener(
+            CastTlsIdentity.Identity identity) throws Exception {
+        SSLServerSocket socket = (SSLServerSocket) identity.createSslContext()
+                .getServerSocketFactory().createServerSocket();
+        socket.setReuseAddress(true);
+        socket.setNeedClientAuth(false);
+        List<String> enabledProtocols = new ArrayList<>();
+        List<String> supportedProtocols =
+                java.util.Arrays.asList(socket.getSupportedProtocols());
+        for (String candidate : new String[]{"TLSv1.3", "TLSv1.2"}) {
+            if (supportedProtocols.contains(candidate)) enabledProtocols.add(candidate);
+        }
+        if (enabledProtocols.isEmpty()) {
+            try { socket.close(); } catch (IOException ignored) { }
+            throw new IllegalStateException("Neither TLS 1.3 nor TLS 1.2 is supported for Cast");
+        }
+        socket.setEnabledProtocols(enabledProtocols.toArray(new String[0]));
+        return socket;
     }
 
     private SSLServerSocket createBoundListener(CastTlsIdentity.Identity identity)
@@ -283,7 +316,13 @@ public final class CastServer {
                 acceptingListener = listener;
                 identity = activeIdentity;
             }
-            if (acceptingListener == null || identity == null) break;
+            if (acceptingListener == null || identity == null) {
+                try { Thread.sleep(25L); }
+                catch (InterruptedException interrupted) {
+                    if (!running.get()) break;
+                }
+                continue;
+            }
             try {
                 Socket accepted = acceptingListener.accept();
                 sockets.add(accepted);
