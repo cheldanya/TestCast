@@ -24,6 +24,11 @@ final class CastProto {
             return value instanceof Long ? (Long) value : fallback;
         }
 
+        boolean hasField(int field) {
+            List<Object> values = fields.get(field);
+            return values != null && !values.isEmpty();
+        }
+
         private Object first(int field) {
             List<Object> values = fields.get(field);
             return values == null || values.isEmpty() ? null : values.get(0);
