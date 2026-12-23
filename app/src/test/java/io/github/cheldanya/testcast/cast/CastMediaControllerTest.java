@@ -85,6 +85,37 @@ public class CastMediaControllerTest {
         assertEquals(CastMediaController.MEDIA_NAMESPACE, broadcast.getString("namespace"));
     }
 
+    @Test
+    public void emptyLegacyDeviceAuthChallengeHasNoHashAlgorithmField() throws Exception {
+        CastProto.Message envelope = CastProto.parse(new byte[]{0x0A, 0x00});
+        byte[] challengeBytes = envelope.bytes(1);
+        CastProto.Message challenge = challengeBytes.length == 0
+                ? CastProto.message() : CastProto.parse(challengeBytes);
+
+        assertFalse(challenge.hasField(3));
+        assertEquals(0L, challenge.number(3, 0));
+    }
+
+    @Test
+    public void explicitSha1IsDistinguishableFromOmittedHashAlgorithm() throws Exception {
+        CastProto.Message envelope = CastProto.parse(
+                new byte[]{0x0A, 0x02, 0x18, 0x00});
+        CastProto.Message challenge = CastProto.parse(envelope.bytes(1));
+
+        assertTrue(challenge.hasField(3));
+        assertEquals(0L, challenge.number(3, 1));
+    }
+
+    @Test
+    public void explicitSha256IsPreserved() throws Exception {
+        CastProto.Message envelope = CastProto.parse(
+                new byte[]{0x0A, 0x02, 0x18, 0x01});
+        CastProto.Message challenge = CastProto.parse(envelope.bytes(1));
+
+        assertTrue(challenge.hasField(3));
+        assertEquals(1L, challenge.number(3, 0));
+    }
+
     private static String loadRequest() {
         return "{\"type\":\"LOAD\",\"requestId\":1,\"media\":{\"contentId\":\"https://example.test/a.mp4\"}}";
     }
