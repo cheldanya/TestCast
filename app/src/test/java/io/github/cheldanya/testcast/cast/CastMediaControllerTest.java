@@ -89,8 +89,12 @@ public class CastMediaControllerTest {
     public void routerAcceptsLoadWithContentUrlWhenContentIdIsEmpty() throws Exception {
         FakePlayback player = new FakePlayback();
         CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
-        String data = "{\\"type\\":\\"LOAD\\",\\"requestId\\":2,"
-                + "\\"media\\":{\\"contentUrl\\":\\"https://media.example/chrome.mp4\\"}}";
+        JSONObject media = new JSONObject()
+                .put("contentUrl", "https://media.example/chrome.mp4");
+        String data = new JSONObject()
+                .put("type", "LOAD")
+                .put("requestId", 2)
+                .put("media", media).toString();
         String envelope = new JSONObject()
                 .put("namespace", CastMediaController.MEDIA_NAMESPACE)
                 .put("senderId", "sender-a")
