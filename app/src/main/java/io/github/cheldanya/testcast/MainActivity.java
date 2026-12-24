@@ -170,7 +170,7 @@ public final class MainActivity extends Activity {
         proxySwitch.setTextSize(13);
         styleSwitchFocus(proxySwitch);
         proxySwitch.setShowText(false);
-        proxySwitch.setUseMaterialThemeColors(true);
+        proxySwitch.setUseMaterialThemeColors(false);
         proxySwitch.setMinHeight(dp(40));
         proxySwitch.setFocusable(true);
         proxySwitch.setChecked(settings.isSocksProxyEnabled());
