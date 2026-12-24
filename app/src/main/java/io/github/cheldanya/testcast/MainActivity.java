@@ -416,7 +416,7 @@ public final class MainActivity extends Activity {
         toggle.setTextSize(14);
         styleSwitchFocus(toggle);
         toggle.setShowText(false);
-        toggle.setUseMaterialThemeColors(true);
+        toggle.setUseMaterialThemeColors(false);
         toggle.setMinHeight(dp(42));
         toggle.setFocusable(true);
         toggle.setContentDescription(title + ": включить или выключить");
@@ -509,11 +509,20 @@ public final class MainActivity extends Activity {
     }
 
     private void styleSwitchFocus(SwitchMaterial toggle) {
+        toggle.setUseMaterialThemeColors(false);
+        int[][] switchStates = new int[][] {
+                new int[] { android.R.attr.state_checked },
+                new int[] { -android.R.attr.state_checked }
+        };
+        toggle.setThumbTintList(new ColorStateList(switchStates,
+                new int[] { BUTTON_FOCUS_BLUE, SECONDARY }));
+        toggle.setTrackTintList(new ColorStateList(switchStates,
+                new int[] { Color.rgb(55, 105, 165), SURFACE_HIGH }));
         toggle.setPadding(dp(8), toggle.getPaddingTop(), dp(8), toggle.getPaddingBottom());
         toggle.setOnFocusChangeListener((view, focused) -> {
             if (!focused) { view.setBackground(null); return; }
             GradientDrawable outline = new GradientDrawable();
-            outline.setColor(Color.argb(26, 235, 190, 75));
+            outline.setColor(Color.argb(30, 78, 157, 250));
             outline.setCornerRadius(dp(10));
             outline.setStroke(dp(2), ACCENT_HIGHLIGHT);
             view.setBackground(outline);
