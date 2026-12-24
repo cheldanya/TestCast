@@ -16,7 +16,6 @@ public final class ReceiverSettings {
     private static final String SOCKS_PROXY_ENABLED = "socks_proxy_enabled";
     private static final String SOCKS_PROXY_HOST = "socks_proxy_host";
     private static final String SOCKS_PROXY_PORT = "socks_proxy_port";
-    private static final String FULL_LOGGING_ENABLED = "full_logging_enabled";
 
     private final SharedPreferences preferences;
 
@@ -73,14 +72,6 @@ public final class ReceiverSettings {
 
     public void setSocksProxyEnabled(boolean enabled) {
         preferences.edit().putBoolean(SOCKS_PROXY_ENABLED, enabled).apply();
-    }
-
-    public boolean isFullLoggingEnabled() {
-        return preferences.getBoolean(FULL_LOGGING_ENABLED, false);
-    }
-
-    public void setFullLoggingEnabled(boolean enabled) {
-        preferences.edit().putBoolean(FULL_LOGGING_ENABLED, enabled).apply();
     }
 
     public String getSocksProxyHost() {
