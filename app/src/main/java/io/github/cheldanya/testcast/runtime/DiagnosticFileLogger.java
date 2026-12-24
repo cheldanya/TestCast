@@ -29,16 +29,10 @@ public final class DiagnosticFileLogger {
         }
         return instance;
     }
+    /** Capture diagnostics while the receiver service is alive; no manual toggle is exposed. */
     public void syncWithSettings(){
-        boolean run=new ReceiverSettings(context).isFullLoggingEnabled();
-        synchronized(lock){enabled=run;if(run)startLocked();else stopLocked();}
+        synchronized(lock){enabled=true;startLocked();}
     }
-    public void setEnabled(boolean value){
-        new ReceiverSettings(context).setFullLoggingEnabled(value);
-        synchronized(lock){enabled=value;if(value)startLocked();else stopLocked();}
-        Log.i(TAG,value?"Full process logging enabled":"Full process logging disabled");
-    }
-    public boolean isEnabled(){return enabled;}
     public File getLogFile(){
         File dir=new File(context.getFilesDir(),"diagnostics");
         if(!dir.exists()&&!dir.mkdirs())Log.e(TAG,"Cannot create "+dir);
