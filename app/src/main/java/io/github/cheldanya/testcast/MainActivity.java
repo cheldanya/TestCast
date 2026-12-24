@@ -22,7 +22,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Toast;
@@ -35,15 +34,11 @@ import androidx.core.content.FileProvider;
 import io.github.cheldanya.testcast.runtime.DiagnosticFileLogger;
 import io.github.cheldanya.testcast.cast.CastJsonBundle;
 
-import androidx.media3.common.Player;
-import androidx.media3.ui.AspectRatioFrameLayout;
-import androidx.media3.ui.PlayerView;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 
-import io.github.cheldanya.testcast.playback.Media3PlaybackEngine;
 import io.github.cheldanya.testcast.dial.YouTubeDialActivity;
 import io.github.cheldanya.testcast.runtime.ReceiverService;
 import io.github.cheldanya.testcast.runtime.ReceiverSettings;
@@ -55,10 +50,10 @@ public final class MainActivity extends Activity {
     private static final int SURFACE_HIGH = Color.rgb(28, 39, 52);
     private static final int TEXT = Color.rgb(241, 245, 249);
     private static final int SECONDARY = Color.rgb(166, 181, 198);
-    // Slightly brighter muted gold; keep contrast against the graphite surfaces.
-    private static final int ACCENT = Color.rgb(196, 148, 48);
-    private static final int ACCENT_HIGHLIGHT = Color.rgb(236, 193, 91);
-    private static final int ACCENT_STROKE = Color.rgb(126, 87, 28);
+    // Cool blue accent used consistently by labels, focus rings and input highlights.
+    private static final int ACCENT = Color.rgb(105, 160, 225);
+    private static final int ACCENT_HIGHLIGHT = Color.rgb(150, 195, 250);
+    private static final int ACCENT_STROKE = Color.rgb(55, 96, 150);
     // Restrained amber-gold: a close tonal pair avoids the harsh yellow/orange split.
     private static final int BUTTON_BLUE = Color.rgb(54, 126, 220);
     private static final int BUTTON_VIOLET = Color.rgb(105, 88, 207);
@@ -76,10 +71,6 @@ public final class MainActivity extends Activity {
     private TextView logInfo;
     private TextView castJsonStatus;
     private static final int REQUEST_CAST_JSON = 4209;
-    private PlayerView playerView;
-    private TextView videoPlaceholder;
-    private MaterialCardView videoCard;
-
     private ReceiverService receiverService;
     private boolean bound;
     private boolean updatingSwitches;
@@ -98,15 +89,12 @@ public final class MainActivity extends Activity {
         public void onServiceConnected(ComponentName name, IBinder service) {
             receiverService = ((ReceiverService.LocalBinder) service).getService();
             bound = true;
-            attachPlayer();
-            updateVideoPlaceholder();
             syncSwitches();
             refreshStatus();
         }
 
         @Override
         public void onServiceDisconnected(ComponentName name) {
-            detachPlayer();
             receiverService = null;
             bound = false;
             refreshStatus();
@@ -138,43 +126,10 @@ public final class MainActivity extends Activity {
         contentParams.topMargin = dp(5);
         root.addView(content, contentParams);
 
-        videoCard = card();
-        videoCard.setCardBackgroundColor(Color.BLACK);
-        videoCard.setRadius(dp(14));
-        videoCard.setFocusable(false);
-        videoCard.setVisibility(View.GONE);
-        playerView = new PlayerView(this);
-        playerView.setUseController(true);
-        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
-        playerView.setFocusable(false);
-        playerView.setBackgroundColor(Color.BLACK);
-        videoPlaceholder = new TextView(this);
-        videoPlaceholder.setText("Ожидание трансляции\nВыберите TestCast в приложении отправителе");
-        videoPlaceholder.setTextColor(TEXT);
-        videoPlaceholder.setTextSize(16);
-        videoPlaceholder.setGravity(Gravity.CENTER);
-        videoPlaceholder.setLineSpacing(dp(4), 1.0f);
-        videoPlaceholder.setPadding(dp(18), dp(12), dp(18), dp(12));
-        GradientDrawable placeholderBackground = new GradientDrawable();
-        placeholderBackground.setColor(Color.argb(220, 20, 29, 40));
-        placeholderBackground.setCornerRadius(dp(12));
-        videoPlaceholder.setBackground(placeholderBackground);
-        videoPlaceholder.setFocusable(false);
-        playerView.addView(videoPlaceholder, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER));
-        videoCard.addView(playerView, new MaterialCardView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(0, dp(208), 1.45f);
-        videoParams.rightMargin = dp(8);
-        content.addView(videoCard, videoParams);
-
         LinearLayout protocols = new LinearLayout(this);
         protocols.setOrientation(LinearLayout.HORIZONTAL);
         protocols.setGravity(Gravity.TOP);
-        content.addView(protocols, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f));
+        content.addView(protocols, matchWrap());
 
         castSwitch = new SwitchMaterial(this);
         dialSwitch = new SwitchMaterial(this);
@@ -262,45 +217,75 @@ public final class MainActivity extends Activity {
         statusParams.leftMargin = dp(7);
         utilityRow.addView(statusCard, statusParams);
 
+        // Diagnostics and Cast identity sit side by side in compact utility cards.
+        LinearLayout panelsRow = new LinearLayout(this);
+        panelsRow.setOrientation(LinearLayout.HORIZONTAL);
+        panelsRow.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams panelsParams = matchWrap();
+        panelsParams.topMargin = dp(9);
+        root.addView(panelsRow, panelsParams);
+
         MaterialCardView loggingCard = card();
         loggingCard.setCardBackgroundColor(SURFACE);
         LinearLayout loggingBody = vertical(dp(10), dp(8), dp(10), dp(8));
         loggingCard.addView(loggingBody);
-        loggingBody.addView(text("Диагностика и журнал", 15, TEXT, true), matchWrap());
-        loggingBody.addView(text("Подробный журнал TestCast: TLS, Cast, DIAL, WebView и ошибки плеера. "
-                + "Файл остаётся на устройстве после отключения записи.",
-                12, SECONDARY, false), matchWrap());
+        loggingBody.addView(text("Диагностика", 15, TEXT, true), matchWrap());
+        loggingBody.addView(text("Журнал TLS, Cast, DIAL и плеера",
+                11, SECONDARY, false), matchWrap());
         fullLogSwitch = new SwitchMaterial(this);
-        fullLogSwitch.setText("Полное логирование в файл");
+        fullLogSwitch.setText("Полный журнал");
         fullLogSwitch.setTextColor(TEXT);
-        fullLogSwitch.setTextSize(14);
+        fullLogSwitch.setTextSize(13);
         fullLogSwitch.setShowText(false);
-        fullLogSwitch.setUseMaterialThemeColors(true);
-        fullLogSwitch.setMinHeight(dp(44));
+        fullLogSwitch.setUseMaterialThemeColors(false);
+        fullLogSwitch.setMinHeight(dp(40));
         fullLogSwitch.setFocusable(true);
         fullLogSwitch.setChecked(settings.isFullLoggingEnabled());
         styleSwitchFocus(fullLogSwitch);
         loggingBody.addView(fullLogSwitch, matchWrap());
         logInfo = text(DiagnosticFileLogger.getInstance(this).getLogPathLabel(),
-                11, SECONDARY, false);
+                10, SECONDARY, false);
+        logInfo.setMaxLines(2);
+        logInfo.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams logInfoParams = matchWrap();
-        logInfoParams.topMargin = dp(3);
+        logInfoParams.topMargin = dp(2);
         loggingBody.addView(logInfo, logInfoParams);
         MaterialButton shareLog = new MaterialButton(this);
-        shareLog.setText("ПОДЕЛИТЬСЯ ЛОГОМ");
+        shareLog.setText("ПОДЕЛИТЬСЯ");
         stylePrimaryButton(shareLog);
         LinearLayout.LayoutParams shareParams = matchWrap();
-        shareParams.topMargin = dp(7);
-        shareParams.leftMargin = dp(3);
-        shareParams.rightMargin = dp(3);
+        shareParams.topMargin = dp(5);
         loggingBody.addView(shareLog, shareParams);
         shareLog.setOnClickListener(v -> shareDiagnosticLog());
-        LinearLayout.LayoutParams loggingCardParams = matchWrap();
-        loggingCardParams.topMargin = dp(10);
-        root.addView(loggingCard, loggingCardParams);
+        LinearLayout.LayoutParams loggingCardParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        loggingCardParams.rightMargin = dp(5);
+        panelsRow.addView(loggingCard, loggingCardParams);
 
+        MaterialCardView castJsonCard = card();
+        castJsonCard.setCardBackgroundColor(SURFACE);
+        LinearLayout castJsonBody = vertical(dp(10), dp(8), dp(10), dp(8));
+        castJsonCard.addView(castJsonBody);
+        castJsonBody.addView(text("Идентичность Cast", 15, TEXT, true), matchWrap());
+        castJsonStatus = text(CastJsonBundle.status(this), 11, SECONDARY, false);
+        castJsonStatus.setMaxLines(3);
+        castJsonStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        castJsonBody.addView(castJsonStatus, matchWrap());
+        MaterialButton importCastJson = new MaterialButton(this);
+        importCastJson.setText("ИМПОРТ JSON");
+        stylePrimaryButton(importCastJson);
+        LinearLayout.LayoutParams importParams = matchWrap();
+        importParams.topMargin = dp(5);
+        castJsonBody.addView(importCastJson, importParams);
+        importCastJson.setOnClickListener(v -> openCastJsonPicker());
+        LinearLayout.LayoutParams castJsonCardParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
+        castJsonCardParams.leftMargin = dp(5);
+        panelsRow.addView(castJsonCard, castJsonCardParams);
+
+        // Keep the restart action at the bottom, separated from the configuration cards.
         MaterialButton restart = new MaterialButton(this);
-        restart.setText("Перезапустить включённые службы");
+        restart.setText("ПЕРЕЗАПУСТИТЬ ВКЛЮЧЁННЫЕ СЛУЖБЫ");
         stylePrimaryButton(restart);
         restart.setOnClickListener(v -> {
             if (receiverService == null) {
@@ -324,23 +309,10 @@ public final class MainActivity extends Activity {
             });
         });
         LinearLayout.LayoutParams restartParams = matchWrap();
-        restartParams.topMargin = dp(8);
+        restartParams.topMargin = dp(9);
         root.addView(restart, restartParams);
 
-        castJsonStatus = text(CastJsonBundle.status(this), 12, SECONDARY, false);
-        LinearLayout.LayoutParams castJsonStatusParams = matchWrap();
-        castJsonStatusParams.topMargin = dp(10);
-        root.addView(castJsonStatus, castJsonStatusParams);
 
-        MaterialButton importCastJson = new MaterialButton(this);
-        importCastJson.setText("ИМПОРТИРОВАТЬ CAST JSON");
-        stylePrimaryButton(importCastJson);
-        LinearLayout.LayoutParams importCastJsonParams = matchWrap();
-        importCastJsonParams.topMargin = dp(8);
-        importCastJsonParams.leftMargin = dp(3);
-        importCastJsonParams.rightMargin = dp(3);
-        root.addView(importCastJson, importCastJsonParams);
-        importCastJson.setOnClickListener(v -> openCastJsonPicker());
 
         castSwitch.setChecked(settings.isCastEnabled());
         dialSwitch.setChecked(settings.isDialEnabled());
@@ -502,9 +474,10 @@ public final class MainActivity extends Activity {
         button.setOnFocusChangeListener((view, focused) -> {
             button.setBackground(primaryButtonBackground(focused));
             button.setTextColor(Color.WHITE);
-            view.setScaleX(focused ? 1.025f : 1.0f);
-            view.setScaleY(focused ? 1.025f : 1.0f);
-            view.setElevation(dp(focused ? 9 : 2));
+            // Focus is shown by the inner outline; never scale beyond the card bounds.
+            view.setScaleX(1.0f);
+            view.setScaleY(1.0f);
+            view.setElevation(dp(focused ? 3 : 1));
         });
     }
 
@@ -680,7 +653,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         uiHandler.removeCallbacks(statusRefresh);
-        detachPlayer();
         if (bound) {
             unbindService(connection);
             bound = false;
@@ -691,7 +663,6 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        detachPlayer();
         super.onDestroy();
     }
 
@@ -766,43 +737,6 @@ public final class MainActivity extends Activity {
         else startService(intent);
     }
 
-    private void attachPlayer() {
-        if (receiverService == null || playerView == null) return;
-        if (receiverService.getPlaybackEngine() instanceof Media3PlaybackEngine) {
-            playerView.setPlayer(((Media3PlaybackEngine)
-                    receiverService.getPlaybackEngine()).getPlayer());
-        }
-        updateVideoPlaceholder();
-    }
-
-    private void detachPlayer() {
-        if (playerView != null) playerView.setPlayer(null);
-        updateVideoPlaceholder();
-    }
-
-    private void updateVideoPlaceholder() {
-        if (videoPlaceholder == null || playerView == null || videoCard == null) return;
-        Player player = playerView.getPlayer();
-        if (player == null || player.getPlaybackState() == Player.STATE_IDLE
-                || player.getPlaybackState() == Player.STATE_ENDED) {
-            // The preview area is useful only while a stream is opening or playing.
-            // Keeping an empty black player panel on the dashboard wastes TV space.
-            videoCard.setVisibility(View.GONE);
-            return;
-        }
-
-        videoCard.setVisibility(View.VISIBLE);
-        if (player.getPlaybackState() == Player.STATE_BUFFERING) {
-            videoPlaceholder.setText("Подключение к трансляции…");
-            videoPlaceholder.setVisibility(View.VISIBLE);
-        } else if (player.getPlaybackState() == Player.STATE_READY && !player.isPlaying()) {
-            videoPlaceholder.setText("Трансляция на паузе");
-            videoPlaceholder.setVisibility(View.VISIBLE);
-        } else {
-            videoPlaceholder.setVisibility(View.GONE);
-        }
-    }
-
     private void syncSwitches() {
         if (receiverService == null) return;
         updatingSwitches = true;
@@ -866,7 +800,6 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
-        updateVideoPlaceholder();
         if (runtimeStatus == null) return;
         if (receiverService == null) {
             runtimeStatus.setText("Подключение к службе…");
