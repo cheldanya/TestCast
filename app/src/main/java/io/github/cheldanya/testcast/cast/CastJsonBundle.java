@@ -80,8 +80,8 @@ public final class CastJsonBundle {
         }
 
         public String summary() {
-            return "Cast JSON проверен · " + windowCount + " окон · до "
-                    + tlsCertificate.getNotAfter();
+            return "Cast JSON проверен · окно " + (windowIndex + 1) + "/" + windowCount
+                    + " · текущий TLS-сертификат до " + tlsCertificate.getNotAfter();
         }
     }
 
