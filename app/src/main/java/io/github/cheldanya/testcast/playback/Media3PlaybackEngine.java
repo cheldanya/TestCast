@@ -23,6 +23,10 @@ import io.github.cheldanya.testcast.runtime.ReceiverSettings;
 import io.github.cheldanya.testcast.cast.MediaUrl;
 
 import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.Response;
+import okhttp3.HttpUrl;
+import okhttp3.Headers;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -55,6 +59,7 @@ import java.util.concurrent.RejectedExecutionException;
 @UnstableApi
 public final class Media3PlaybackEngine implements PlaybackEngine {
     private static final String TAG = "TestCast/Media3";
+    private static final String PLAYBACK_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private final ExoPlayer player;
     private final Handler playerHandler;
     // Do not call into CastSessionRouter synchronously from ExoPlayer's application looper.
@@ -107,9 +112,28 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .proxySelector(proxySelector)
                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .addInterceptor(chain -> {
+                    Request request = chain.request();
+                    Log.i(TAG, "HTTP request " + request.method() + " "
+                            + safeUrl(request.url()) + " headers=" + safeRequestHeaders(request.headers()));
+                    Response response = chain.proceed(request);
+                    String bodyPreview = "";
+                    try {
+                        bodyPreview = response.peekBody(2048).string()
+                                .replaceAll("[\\r\\n\\t]+", " ");
+                        if (bodyPreview.length() > 1000) bodyPreview = bodyPreview.substring(0, 1000);
+                    } catch (IOException ignored) { }
+                    Log.i(TAG, "HTTP response code=" + response.code()
+                            + " url=" + safeUrl(response.request().url())
+                            + " contentType=" + response.header("Content-Type")
+                            + " location=" + response.header("Location")
+                            + " server=" + response.header("Server")
+                            + " body=" + bodyPreview);
+                    return response;
+                })
                 .build();
         OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(httpClient)
-                .setUserAgent("TestCast/0.5.6");
+                .setUserAgent(PLAYBACK_USER_AGENT);
         DefaultDataSource.Factory dataSourceFactory =
                 new DefaultDataSource.Factory(appContext, httpFactory);
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(appContext)
@@ -328,6 +352,24 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         } finally {
             callbackExecutor.shutdown();
         }
+    }
+
+
+    private static String safeUrl(HttpUrl url) {
+        return url.newBuilder().query(null).fragment(null).build().toString();
+    }
+
+    private static String safeRequestHeaders(Headers headers) {
+        StringBuilder result = new StringBuilder();
+        String[] names = {"User-Agent", "Accept", "Accept-Encoding", "Referer", "Origin", "Range"};
+        for (String name : names) {
+            String value = headers.get(name);
+            if (value != null) {
+                if (result.length() > 0) result.append(", ");
+                result.append(name).append("=").append(value);
+            }
+        }
+        return result.toString();
     }
 
     private static boolean isLocalHost(String value) {
