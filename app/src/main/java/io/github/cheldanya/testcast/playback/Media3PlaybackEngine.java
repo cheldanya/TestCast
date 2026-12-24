@@ -3,6 +3,7 @@ package io.github.cheldanya.testcast.playback;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.Build;
 import android.os.Looper;
 import android.util.Log;
 
@@ -59,7 +60,7 @@ import java.util.concurrent.RejectedExecutionException;
 @UnstableApi
 public final class Media3PlaybackEngine implements PlaybackEngine {
     private static final String TAG = "TestCast/Media3";
-    private static final String PLAYBACK_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    private static final String PLAYBACK_USER_AGENT = buildCastUserAgent();
     private final ExoPlayer player;
     private final Handler playerHandler;
     // Do not call into CastSessionRouter synchronously from ExoPlayer's application looper.
@@ -119,14 +120,14 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                     Response response = chain.proceed(request);
                     String bodyPreview = "";
                     try {
-                        bodyPreview = response.peekBody(2048).string()
+                        bodyPreview = sanitizeDiagnosticText(response.peekBody(2048).string())
                                 .replaceAll("[\\r\\n\\t]+", " ");
                         if (bodyPreview.length() > 1000) bodyPreview = bodyPreview.substring(0, 1000);
                     } catch (IOException ignored) { }
                     Log.i(TAG, "HTTP response code=" + response.code()
                             + " url=" + safeUrl(response.request().url())
                             + " contentType=" + response.header("Content-Type")
-                            + " location=" + response.header("Location")
+                            + " location=" + safeHeader(response.header("Location"))
                             + " server=" + response.header("Server")
                             + " body=" + bodyPreview);
                     return response;
@@ -354,6 +355,24 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         }
     }
 
+
+    private static String buildCastUserAgent() {
+        String model = Build.MODEL == null ? "AndroidTV"
+                : Build.MODEL.replaceAll("[^A-Za-z0-9._-]", "");
+        String build = Build.ID == null ? "AndroidTV"
+                : Build.ID.replaceAll("[^A-Za-z0-9._-]", "");
+        String androidVersion = Build.VERSION.RELEASE == null ? "14" : Build.VERSION.RELEASE;
+        return "Mozilla/5.0 (Linux; Android " + androidVersion + "; " + model
+                + " Build/" + build + ") AppleWebKit/537.36 (KHTML, like Gecko) "
+                + "Chrome/131.0.0.0 Safari/537.36 CrKey/1.56.500000 DeviceType/Chromecast";
+    }
+
+    private static String sanitizeDiagnosticText(String value) {
+        if (value == null) return "";
+        return value.replaceAll(
+                "(?i)(access_token|refresh_token|token|key|sig|signature|auth|secret)=([^& ]+)",
+                "$1=[redacted]");
+    }
 
     private static String safeUrl(HttpUrl url) {
         return url.newBuilder().query(null).fragment(null).build().toString();
