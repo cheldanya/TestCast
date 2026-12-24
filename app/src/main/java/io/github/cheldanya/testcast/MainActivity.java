@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
@@ -59,11 +60,11 @@ public final class MainActivity extends Activity {
     private static final int ACCENT_HIGHLIGHT = Color.rgb(236, 193, 91);
     private static final int ACCENT_STROKE = Color.rgb(126, 87, 28);
     // Restrained amber-gold: a close tonal pair avoids the harsh yellow/orange split.
-    private static final int GOLD_TOP = Color.rgb(177, 124, 43);
-    private static final int GOLD_BOTTOM = Color.rgb(137, 87, 25);
-    private static final int GOLD_FOCUS_TOP = Color.rgb(194, 145, 57);
-    private static final int GOLD_FOCUS_BOTTOM = Color.rgb(153, 99, 29);
-    private static final int FOCUS_GLOW = Color.rgb(255, 218, 132);
+    private static final int BUTTON_BLUE = Color.rgb(54, 126, 220);
+    private static final int BUTTON_VIOLET = Color.rgb(105, 88, 207);
+    private static final int BUTTON_FOCUS_BLUE = Color.rgb(78, 157, 250);
+    private static final int BUTTON_FOCUS_VIOLET = Color.rgb(132, 112, 239);
+    private static final int BUTTON_GLOW = Color.rgb(197, 221, 255);
 
     private TextView runtimeStatus;
     private TextView castStatus;
@@ -72,7 +73,6 @@ public final class MainActivity extends Activity {
     private SwitchMaterial dialSwitch;
     private SwitchMaterial proxySwitch;
     private SwitchMaterial fullLogSwitch;
-    private TextView proxyInfo;
     private TextView logInfo;
     private TextView castJsonStatus;
     private static final int REQUEST_CAST_JSON = 4209;
@@ -125,7 +125,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(10), dp(20), dp(10));
+        root.setPadding(dp(14), dp(7), dp(14), dp(7));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -135,7 +135,7 @@ public final class MainActivity extends Activity {
         content.setOrientation(LinearLayout.HORIZONTAL);
         content.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams contentParams = matchWrap();
-        contentParams.topMargin = dp(8);
+        contentParams.topMargin = dp(5);
         root.addView(content, contentParams);
 
         videoCard = card();
@@ -203,35 +203,31 @@ public final class MainActivity extends Activity {
 
         MaterialCardView proxyCard = card();
         proxyCard.setCardBackgroundColor(SURFACE);
-        LinearLayout proxyBody = vertical(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout proxyBody = new LinearLayout(this);
+        proxyBody.setOrientation(LinearLayout.HORIZONTAL);
+        proxyBody.setGravity(Gravity.CENTER_VERTICAL);
+        proxyBody.setPadding(dp(8), dp(5), dp(8), dp(5));
         proxyCard.addView(proxyBody);
-        proxyBody.addView(text("Прокси для потоков", 15, TEXT, true), matchWrap());
-        proxyInfo = text(proxyAddressLabel(settings), 12, SECONDARY, false);
-        LinearLayout.LayoutParams proxyInfoParams = matchWrap();
-        proxyInfoParams.topMargin = dp(5);
-        proxyBody.addView(proxyInfo, proxyInfoParams);
 
         proxySwitch = new SwitchMaterial(this);
-        proxySwitch.setText("Использовать SOCKS5");
+        proxySwitch.setText("SOCKS5");
         proxySwitch.setTextColor(TEXT);
-        proxySwitch.setTextSize(14);
+        proxySwitch.setTextSize(13);
         styleSwitchFocus(proxySwitch);
         proxySwitch.setShowText(false);
         proxySwitch.setUseMaterialThemeColors(true);
-        proxySwitch.setMinHeight(dp(44));
+        proxySwitch.setMinHeight(dp(40));
         proxySwitch.setFocusable(true);
         proxySwitch.setChecked(settings.isSocksProxyEnabled());
-        LinearLayout.LayoutParams proxySwitchParams = matchWrap();
-        proxySwitchParams.topMargin = dp(5);
-        proxyBody.addView(proxySwitch, proxySwitchParams);
+        proxyBody.addView(proxySwitch, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
         MaterialButton proxyConfigure = new MaterialButton(this);
-        proxyConfigure.setText("Настроить адрес SOCKS5");
+        proxyConfigure.setText("НАСТРОЙКИ");
         stylePrimaryButton(proxyConfigure);
-        LinearLayout.LayoutParams proxyButtonParams = matchWrap();
-        proxyButtonParams.topMargin = dp(6);
-        proxyButtonParams.leftMargin = dp(3);
-        proxyButtonParams.rightMargin = dp(3);
+        LinearLayout.LayoutParams proxyButtonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        proxyButtonParams.leftMargin = dp(5);
         proxyBody.addView(proxyConfigure, proxyButtonParams);
 
         MaterialCardView statusCard = card();
@@ -374,7 +370,6 @@ public final class MainActivity extends Activity {
             ReceiverSettings current = new ReceiverSettings(this);
             current.setSocksProxyEnabled(checked);
             YouTubeDialActivity.refreshProxyAndReload();
-            proxyInfo.setText(proxyAddressLabel(current));
             Toast.makeText(this, checked
                     ? "SOCKS5 включён для HTTP-видеопотоков и YouTube WebView"
                     : "SOCKS5 выключен", Toast.LENGTH_SHORT).show();
@@ -439,14 +434,9 @@ public final class MainActivity extends Activity {
         TextView titleView = text(title, 16, TEXT, true);
         body.addView(titleView, matchWrap());
 
-        TextView portView = text(ports, 11, ACCENT, true);
-        LinearLayout.LayoutParams portParams = matchWrap();
-        portParams.topMargin = dp(5);
-        body.addView(portView, portParams);
-
         TextView desc = text(description, 12, SECONDARY, false);
         LinearLayout.LayoutParams descParams = matchWrap();
-        descParams.topMargin = dp(4);
+        descParams.topMargin = dp(3);
         body.addView(desc, descParams);
 
         toggle.setText("Включено");
@@ -485,19 +475,12 @@ public final class MainActivity extends Activity {
         button.setMinHeight(dp(40));
         button.setPadding(dp(14), dp(7), dp(14), dp(7));
         button.setTextColor(Color.WHITE);
-        button.setBackground(primary ? goldButtonBackground(false)
-                : new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{SURFACE_HIGH, SURFACE}));
+        button.setBackground(primary ? primaryButtonBackground(false)
+                : roundedSurfaceBackground(false));
         button.setOnFocusChangeListener((view, focused) -> {
-            if (primary) {
-                view.setBackground(goldButtonBackground(focused));
-                button.setTextColor(Color.WHITE);
-            } else {
-                view.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        focused ? new int[]{Color.rgb(63, 83, 105), SURFACE_HIGH}
-                                : new int[]{SURFACE_HIGH, SURFACE}));
-                button.setTextColor(Color.WHITE);
-            }
+            view.setBackground(primary ? primaryButtonBackground(focused)
+                    : roundedSurfaceBackground(focused));
+            button.setTextColor(Color.WHITE);
             view.setElevation(dp(focused ? 8 : 2));
         });
     }
@@ -506,40 +489,50 @@ public final class MainActivity extends Activity {
         button.setAllCaps(true);
         button.setTypeface(button.getTypeface(), android.graphics.Typeface.BOLD);
         button.setTextColor(Color.WHITE);
-        button.setBackground(goldButtonBackground(false));
-        button.setStrokeColor(ColorStateList.valueOf(ACCENT_STROKE));
-        button.setStrokeWidth(dp(1));
-        button.setCornerRadius(dp(9));
+        button.setBackgroundTintList(null);
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinHeight(dp(40));
-        button.setPadding(dp(15), dp(8), dp(15), dp(8));
+        button.setMinHeight(dp(38));
+        button.setPadding(dp(13), dp(7), dp(13), dp(7));
         button.setMinWidth(0);
         button.setGravity(Gravity.CENTER);
         button.setFocusable(true);
         button.setFocusableInTouchMode(true);
+        button.setBackground(primaryButtonBackground(false));
         button.setOnFocusChangeListener((view, focused) -> {
-            button.setBackground(goldButtonBackground(focused));
+            button.setBackground(primaryButtonBackground(focused));
             button.setTextColor(Color.WHITE);
-            button.setStrokeColor(ColorStateList.valueOf(
-                    focused ? FOCUS_GLOW : ACCENT_STROKE));
-            button.setStrokeWidth(dp(focused ? 4 : 1));
-            view.setScaleX(focused ? 1.045f : 1.0f);
-            view.setScaleY(focused ? 1.045f : 1.0f);
-            view.setElevation(dp(focused ? 10 : 2));
+            view.setScaleX(focused ? 1.025f : 1.0f);
+            view.setScaleY(focused ? 1.025f : 1.0f);
+            view.setElevation(dp(focused ? 9 : 2));
         });
     }
 
-    private GradientDrawable goldButtonBackground(boolean focused) {
-        GradientDrawable background = new GradientDrawable(
+    private RippleDrawable primaryButtonBackground(boolean focused) {
+        int[] colors = focused
+                ? new int[]{BUTTON_FOCUS_BLUE, BUTTON_FOCUS_VIOLET}
+                : new int[]{BUTTON_BLUE, BUTTON_VIOLET};
+        GradientDrawable shape = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT, colors);
+        shape.setCornerRadius(dp(13));
+        shape.setStroke(dp(focused ? 2 : 1),
+                focused ? BUTTON_GLOW : Color.argb(115, 210, 225, 255));
+        GradientDrawable mask = new GradientDrawable();
+        mask.setColor(Color.WHITE);
+        mask.setCornerRadius(dp(13));
+        return new RippleDrawable(
+                ColorStateList.valueOf(Color.argb(55, 255, 255, 255)), shape, mask);
+    }
+
+    private GradientDrawable roundedSurfaceBackground(boolean focused) {
+        GradientDrawable shape = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                focused
-                        ? new int[]{GOLD_FOCUS_TOP, GOLD_FOCUS_BOTTOM}
-                        : new int[]{GOLD_TOP, GOLD_BOTTOM});
-        background.setCornerRadius(dp(9));
-        background.setStroke(dp(focused ? 2 : 1),
-                focused ? FOCUS_GLOW : ACCENT_STROKE);
-        return background;
+                focused ? new int[]{Color.rgb(54, 72, 94), SURFACE_HIGH}
+                        : new int[]{SURFACE_HIGH, SURFACE});
+        shape.setCornerRadius(dp(12));
+        shape.setStroke(dp(focused ? 2 : 1),
+                focused ? BUTTON_GLOW : Color.rgb(53, 69, 87));
+        return shape;
     }
 
     private void styleSwitchFocus(SwitchMaterial toggle) {
@@ -824,12 +817,6 @@ public final class MainActivity extends Activity {
         updatingSwitches = false;
     }
 
-    private String proxyAddressLabel(ReceiverSettings settings) {
-        return "SOCKS5 " + settings.getSocksProxyHost() + ":"
-                + settings.getSocksProxyPort()
-                + " · применяется к YouTube и URL-потокам Cast";
-    }
-
     private void showProxySettingsDialog() {
         ReceiverSettings settings = new ReceiverSettings(this);
         LinearLayout fields = vertical(dp(12), dp(8), dp(12), dp(4));
@@ -859,7 +846,6 @@ public final class MainActivity extends Activity {
                     try {
                         int portNumber = Integer.parseInt(port.getText().toString().trim());
                         settings.setSocksProxyAddress(host.getText().toString(), portNumber);
-                        proxyInfo.setText(proxyAddressLabel(settings));
                         YouTubeDialActivity.refreshProxyAndReload();
                     } catch (RuntimeException error) {
                         Toast.makeText(this, "Некорректный адрес или порт SOCKS5",
