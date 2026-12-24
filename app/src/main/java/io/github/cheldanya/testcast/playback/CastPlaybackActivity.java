@@ -14,17 +14,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
-import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
-import android.widget.Button;
 import android.graphics.Color;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 import androidx.media3.common.C;
@@ -33,7 +28,6 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 
 import androidx.media3.common.Player;
-import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 import io.github.cheldanya.testcast.runtime.ReceiverService;
@@ -41,7 +35,6 @@ import io.github.cheldanya.testcast.runtime.ReceiverService;
 /** Full-screen Cast playback surface; the foreground service owns the player. */
 public final class CastPlaybackActivity extends Activity {
     private PlayerView playerView;
-    private Button qualityButton;
     private ReceiverService receiverService;
     private Player attachedPlayer;
     private boolean bound;
@@ -144,12 +137,12 @@ public final class CastPlaybackActivity extends Activity {
         }
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        playerView = new PlayerView(this);
+        playerView = (PlayerView) getLayoutInflater().inflate(
+                io.github.cheldanya.testcast.R.layout.cast_playback_player_view, root, false);
         playerView.setUseController(true);
         playerView.setControllerAutoShow(true);
         playerView.setControllerHideOnTouch(true);
         playerView.setControllerShowTimeoutMs(1500);
-        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         playerView.setShutterBackgroundColor(Color.BLACK);
         playerView.setFocusable(true);
@@ -159,32 +152,13 @@ public final class CastPlaybackActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
 
-        qualityButton = new Button(this);
-        qualityButton.setText("КАЧЕСТВО");
-        qualityButton.setTextColor(Color.WHITE);
-        qualityButton.setTextSize(12);
-        qualityButton.setTypeface(qualityButton.getTypeface(), Typeface.BOLD);
-        qualityButton.setAllCaps(false);
-        qualityButton.setMinWidth(0);
-        qualityButton.setMinHeight(dp(38));
-        qualityButton.setPadding(dp(12), 0, dp(12), 0);
-        GradientDrawable qualityBackground = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Color.rgb(40, 105, 180), Color.rgb(88, 75, 170)});
-        qualityBackground.setCornerRadius(dp(10));
-        qualityBackground.setStroke(dp(1), Color.rgb(145, 190, 245));
-        qualityButton.setBackground(qualityBackground);
-        qualityButton.setFocusable(true);
-        qualityButton.setOnClickListener(v -> showQualityDialog());
-        FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, dp(38), Gravity.TOP | Gravity.END);
-        qualityParams.setMargins(0, dp(22), dp(24), 0);
-        qualityButton.setVisibility(View.GONE);
-        root.addView(qualityButton, qualityParams);
-        playerView.setControllerVisibilityListener(
-                (PlayerView.ControllerVisibilityListener) visibility ->
-                        qualityButton.setVisibility(visibility));
-
+        android.view.View qualityButton = playerView.findViewById(
+                io.github.cheldanya.testcast.R.id.exo_quality);
+        if (qualityButton != null) {
+            qualityButton.setOnClickListener(v -> showQualityDialog());
+        } else {
+            Log.e("TestCast/Playback", "Embedded quality button missing from Media3 controller");
+        }
         setContentView(root);
         playerView.requestFocus();
     }
@@ -233,10 +207,6 @@ public final class CastPlaybackActivity extends Activity {
     @Override
     public void onBackPressed() {
         closePlaybackTask();
-    }
-
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private static final class QualityChoice {
