@@ -86,6 +86,22 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void routerAcceptsLoadWithContentUrlWhenContentIdIsEmpty() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
+        String data = "{\\"type\\":\\"LOAD\\",\\"requestId\\":2,"
+                + "\\"media\\":{\\"contentUrl\\":\\"https://media.example/chrome.mp4\\"}}";
+        String envelope = new JSONObject()
+                .put("namespace", CastMediaController.MEDIA_NAMESPACE)
+                .put("senderId", "sender-a")
+                .put("data", data).toString();
+
+        List<String> responses = router.onEnvelope(envelope);
+        assertEquals(2, responses.size());
+        assertEquals("https://media.example/chrome.mp4", player.loadedUrl);
+    }
+
+    @Test
     public void emptyLegacyDeviceAuthChallengeHasNoHashAlgorithmField() throws Exception {
         CastProto.Message envelope = CastProto.parse(new byte[]{0x0A, 0x00});
         byte[] challengeBytes = envelope.bytes(1);
