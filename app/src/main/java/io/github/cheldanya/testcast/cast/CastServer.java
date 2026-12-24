@@ -96,6 +96,25 @@ public final class CastServer {
         this.showPlaybackSurface = showPlaybackSurface;
     }
 
+    private static boolean hasPlayableMediaUrl(JSONObject media) {
+        if (media == null) return false;
+        String[] candidates = {
+                media.optString("contentUrl", ""),
+                media.optString("contentId", ""),
+                media.optString("entity", "")
+        };
+        for (String candidate : candidates) {
+            String url = MediaUrl.first(candidate);
+            if (url == null) continue;
+            String value = url.trim();
+            if (value.regionMatches(true, 0, "https://", 0, 8)
+                    || value.regionMatches(true, 0, "http://", 0, 7)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void requestPlaybackSurface() {
         Runnable action = showPlaybackSurface;
         if (action == null) return;
@@ -526,8 +545,13 @@ public final class CastServer {
             if (MEDIA.equals(namespace)) {
                 JSONObject mediaRequest = parseJson(payload);
                 if ("LOAD".equals(mediaRequest.optString("type", ""))) {
-                    Log.i(TAG, "Cast media LOAD received; requesting TV playback surface");
-                    requestPlaybackSurface();
+                    JSONObject media = mediaRequest.optJSONObject("media");
+                    if (hasPlayableMediaUrl(media)) {
+                        Log.i(TAG, "Cast media LOAD has a playable URL; requesting TV playback surface");
+                        requestPlaybackSurface();
+                    } else {
+                        Log.w(TAG, "Ignoring playback surface request for LOAD without an HTTP(S) URL");
+                    }
                 }
                 JSONObject envelope = new JSONObject()
                         .put("namespace", namespace)
