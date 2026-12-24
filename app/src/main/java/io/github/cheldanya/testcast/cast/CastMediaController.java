@@ -134,10 +134,29 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
+    private static String resolvePlayableUrl(JSONObject media) {
+        // Cast senders may supply an opaque contentId plus a separate playable contentUrl.
+        // Prefer contentUrl when it is an absolute HTTP(S) URL, then fall back to URL-valued
+        // contentId and entity for older senders.
+        String[] candidates = {
+                media.optString("contentUrl", "").trim(),
+                media.optString("contentId", "").trim(),
+                media.optString("entity", "").trim()
+        };
+        for (String candidate : candidates) {
+            String url = MediaUrl.first(candidate);
+            if (url == null) continue;
+            String normalized = url.trim().toLowerCase(java.util.Locale.US);
+            if (normalized.startsWith("https://") || normalized.startsWith("http://")) {
+                return url.trim();
+            }
+        }
+        return "";
+    }
+
     private void load(String senderId, int requestId, JSONObject request, List<Outbound> output) {
         JSONObject requestedMedia = request.optJSONObject("media");
-        String contentId = requestedMedia == null ? ""
-                : MediaUrl.first(requestedMedia.optString("contentId", "").trim());
+        String contentId = requestedMedia == null ? "" : resolvePlayableUrl(requestedMedia);
         if (contentId.isEmpty()) {
             output.add(Outbound.to(senderId, invalidRequest(requestId)));
             return;
