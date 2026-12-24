@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -40,6 +41,7 @@ import io.github.cheldanya.testcast.runtime.ReceiverService;
 /** Full-screen Cast playback surface; the foreground service owns the player. */
 public final class CastPlaybackActivity extends Activity {
     private PlayerView playerView;
+    private Button qualityButton;
     private ReceiverService receiverService;
     private Player attachedPlayer;
     private boolean bound;
@@ -157,7 +159,7 @@ public final class CastPlaybackActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
 
-        Button qualityButton = new Button(this);
+        qualityButton = new Button(this);
         qualityButton.setText("КАЧЕСТВО");
         qualityButton.setTextColor(Color.WHITE);
         qualityButton.setTextSize(12);
@@ -177,7 +179,10 @@ public final class CastPlaybackActivity extends Activity {
         FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, dp(38), Gravity.TOP | Gravity.END);
         qualityParams.setMargins(0, dp(22), dp(24), 0);
+        qualityButton.setVisibility(View.GONE);
         root.addView(qualityButton, qualityParams);
+        playerView.setControllerVisibilityListener(visibility ->
+                qualityButton.setVisibility(visibility == View.VISIBLE ? View.VISIBLE : View.GONE));
 
         setContentView(root);
         playerView.requestFocus();
@@ -211,6 +216,9 @@ public final class CastPlaybackActivity extends Activity {
             if (!isFinishing() && !closeRequested) {
                 closeRequested = true;
                 watchdog.removeCallbacks(playbackWatchdog);
+                if (receiverService != null) {
+                    receiverService.stopPlaybackFromUi();
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     finishAndRemoveTask();
                 } else {
@@ -221,82 +229,11 @@ public final class CastPlaybackActivity extends Activity {
     }
 
 
-    private static final class QualityChoice {
-        final Tracks.Group group;
-        final int trackIndex;
-        final Format format;
-        QualityChoice(Tracks.Group group, int trackIndex, Format format) {
-            this.group = group;
-            this.trackIndex = trackIndex;
-            this.format = format;
-        }
-        String label() {
-            StringBuilder label = new StringBuilder();
-            if (format.height > 0) label.append(format.height).append("p");
-            else if (format.width > 0) label.append(format.width).append(" px");
-            else label.append("Видео");
-            if (format.bitrate > 0) {
-                label.append(" · ").append(String.format(java.util.Locale.US, "%.1f Мбит/с",
-                        format.bitrate / 1_000_000.0));
-            }
-            return label.toString();
-        }
+    @Override
+    public void onBackPressed() {
+        closePlaybackTask();
     }
 
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private void showQualityDialog() {
-        if (attachedPlayer == null) {
-            new AlertDialog.Builder(this).setTitle("Качество видео")
-                    .setMessage("Плеер ещё не подключён.")
-                    .setPositiveButton("ОК", null).show();
-            return;
-        }
-        List<QualityChoice> choices = new ArrayList<>();
-        for (Tracks.Group group : attachedPlayer.getCurrentTracks().getGroups()) {
-            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
-            for (int i = 0; i < group.length; i++) {
-                if (!group.isTrackSupported(i)) continue;
-                choices.add(new QualityChoice(group, i, group.getTrackFormat(i)));
-            }
-        }
-        Collections.sort(choices, (a, b) -> {
-            int byHeight = Integer.compare(b.format.height, a.format.height);
-            if (byHeight != 0) return byHeight;
-            return Integer.compare(b.format.bitrate, a.format.bitrate);
-        });
-        List<String> labels = new ArrayList<>();
-        labels.add("Автоматически");
-        for (QualityChoice choice : choices) labels.add(choice.label());
-        if (choices.isEmpty()) {
-            labels.add("Доступные варианты появятся после загрузки потока");
-        }
-        CharSequence[] items = labels.toArray(new CharSequence[0]);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Качество видео")
-                .setItems(items, (shown, which) -> {
-                    if (attachedPlayer == null) return;
-                    androidx.media3.common.TrackSelectionParameters.Builder parameters =
-                            attachedPlayer.getTrackSelectionParameters().buildUpon();
-                    if (which == 0) {
-                        parameters.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
-                        Log.i("TestCast/Playback", "Video quality set to automatic");
-                    } else if (which - 1 < choices.size()) {
-                        QualityChoice choice = choices.get(which - 1);
-                        parameters.setOverrideForType(new TrackSelectionOverride(
-                                choice.group.getMediaTrackGroup(), choice.trackIndex));
-                        Log.i("TestCast/Playback", "Video quality selected: " + choice.label());
-                    } else {
-                        return;
-                    }
-                    attachedPlayer.setTrackSelectionParameters(parameters.build());
-                })
-                .setNegativeButton("ЗАКРЫТЬ", null)
-                .create();
-        dialog.show();
-    }
 
     private void attachPlayer() {
         if(receiverService==null||playerView==null)return;
