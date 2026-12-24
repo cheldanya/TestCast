@@ -446,6 +446,8 @@ public final class CastServer {
             if (CONNECTION.equals(namespace)) {
                 String type = request.optString("type");
                 if ("CONNECT".equals(type)) {
+                    Log.i(TAG, "Sender CONNECT src=" + sender + " dst=" + incoming.destinationId
+                            + " appId=" + (application == null ? "<none>" : application.appId));
                     notifySenderConnected(sender);
                     replies.add(text(responseSourceId(incoming), sender, CONNECTION, new JSONObject().put("type", "CONNECTED").toString()));
                 } else if ("CLOSE".equals(type)) {
@@ -465,6 +467,7 @@ public final class CastServer {
                     replies.add(receiverStatus(sender, requestId));
                 } else if (RECEIVER.equals(namespace) && "LAUNCH".equals(type)) {
                     String appId = request.optString("appId", "");
+                    Log.i(TAG, "Receiver LAUNCH appId=" + appId + " sender=" + sender);
                     if (isSupportedApp(appId)) {
                         application = new ApplicationSession(appId, sender);
                         requestPlaybackSurface();
@@ -545,6 +548,18 @@ public final class CastServer {
                             .put("requestId", request.optInt("requestId", 0));
                     replies.add(text(responseSourceId(incoming), sender, YOUTUBE_MDX, status.toString()));
                 }
+            } else if (!namespace.isEmpty()
+                    && !HEARTBEAT.equals(namespace)
+                    && !CONNECTION.equals(namespace)
+                    && !RECEIVER.equals(namespace)
+                    && !SYSTEM.equals(namespace)
+                    && !DISCOVERY.equals(namespace)
+                    && !MEDIA.equals(namespace)
+                    && !YOUTUBE_MDX.equals(namespace)) {
+                ApplicationSession current = application;
+                Log.w(TAG, "Unhandled app namespace=" + namespace
+                        + " sender=" + sender + " appId="
+                        + (current == null ? "<none>" : current.appId));
             }
         } catch (Exception error) {
             Log.w(TAG, "Could not handle " + namespace + " message", error);

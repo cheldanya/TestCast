@@ -55,9 +55,13 @@ public final class MainActivity extends Activity {
     private static final int TEXT = Color.rgb(241, 245, 249);
     private static final int SECONDARY = Color.rgb(166, 181, 198);
     // Slightly brighter muted gold; keep contrast against the graphite surfaces.
-    private static final int ACCENT = Color.rgb(169, 132, 59);
-    private static final int ACCENT_HIGHLIGHT = Color.rgb(188, 151, 82);
-    private static final int ACCENT_STROKE = Color.rgb(116, 87, 38);
+    private static final int ACCENT = Color.rgb(196, 148, 48);
+    private static final int ACCENT_HIGHLIGHT = Color.rgb(236, 193, 91);
+    private static final int ACCENT_STROKE = Color.rgb(126, 87, 28);
+    private static final int GOLD_TOP = Color.rgb(247, 211, 125);
+    private static final int GOLD_BOTTOM = Color.rgb(166, 112, 24);
+    private static final int GOLD_FOCUS_TOP = Color.rgb(255, 229, 160);
+    private static final int GOLD_FOCUS_BOTTOM = Color.rgb(194, 139, 43);
 
     private TextView runtimeStatus;
     private TextView castStatus;
@@ -119,7 +123,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(24), dp(14), dp(24), dp(14));
+        root.setPadding(dp(20), dp(10), dp(20), dp(10));
         scroll.addView(root, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -129,7 +133,7 @@ public final class MainActivity extends Activity {
         content.setOrientation(LinearLayout.HORIZONTAL);
         content.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams contentParams = matchWrap();
-        contentParams.topMargin = dp(12);
+        contentParams.topMargin = dp(8);
         root.addView(content, contentParams);
 
         videoCard = card();
@@ -160,8 +164,8 @@ public final class MainActivity extends Activity {
                 Gravity.CENTER));
         videoCard.addView(playerView, new MaterialCardView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(0, dp(236), 1.45f);
-        videoParams.rightMargin = dp(10);
+        LinearLayout.LayoutParams videoParams = new LinearLayout.LayoutParams(0, dp(208), 1.45f);
+        videoParams.rightMargin = dp(8);
         content.addView(videoCard, videoParams);
 
         LinearLayout protocols = new LinearLayout(this);
@@ -192,12 +196,12 @@ public final class MainActivity extends Activity {
         utilityRow.setOrientation(LinearLayout.HORIZONTAL);
         utilityRow.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams utilityRowParams = matchWrap();
-        utilityRowParams.topMargin = dp(10);
+        utilityRowParams.topMargin = dp(8);
         root.addView(utilityRow, utilityRowParams);
 
         MaterialCardView proxyCard = card();
         proxyCard.setCardBackgroundColor(SURFACE);
-        LinearLayout proxyBody = vertical(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout proxyBody = vertical(dp(10), dp(8), dp(10), dp(8));
         proxyCard.addView(proxyBody);
         proxyBody.addView(text("Прокси для потоков", 15, TEXT, true), matchWrap());
         proxyInfo = text(proxyAddressLabel(settings), 12, SECONDARY, false);
@@ -230,7 +234,7 @@ public final class MainActivity extends Activity {
 
         MaterialCardView statusCard = card();
         statusCard.setCardBackgroundColor(SURFACE);
-        LinearLayout statusBody = vertical(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout statusBody = vertical(dp(10), dp(8), dp(10), dp(8));
         statusCard.addView(statusBody);
         TextView statusTitle = text("Состояние приёмников", 15, TEXT, true);
         statusBody.addView(statusTitle, matchWrap());
@@ -262,7 +266,7 @@ public final class MainActivity extends Activity {
 
         MaterialCardView loggingCard = card();
         loggingCard.setCardBackgroundColor(SURFACE);
-        LinearLayout loggingBody = vertical(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout loggingBody = vertical(dp(10), dp(8), dp(10), dp(8));
         loggingCard.addView(loggingBody);
         loggingBody.addView(text("Диагностика и журнал", 15, TEXT, true), matchWrap());
         loggingBody.addView(text("Подробный журнал TestCast: TLS, Cast, DIAL, WebView и ошибки плеера. "
@@ -413,7 +417,7 @@ public final class MainActivity extends Activity {
                                                SwitchMaterial toggle, boolean initiallyFocused) {
         MaterialCardView item = card();
         item.setCardBackgroundColor(SURFACE);
-        LinearLayout body = vertical(dp(12), dp(12), dp(12), dp(10));
+        LinearLayout body = vertical(dp(10), dp(9), dp(10), dp(8));
 
         TextView titleView = text(title, 16, TEXT, true);
         body.addView(titleView, matchWrap());
@@ -448,7 +452,7 @@ public final class MainActivity extends Activity {
 
     private MaterialCardView card() {
         MaterialCardView card = new MaterialCardView(this);
-        card.setRadius(dp(14));
+        card.setRadius(dp(12));
         card.setCardElevation(dp(1));
         card.setStrokeWidth(dp(1));
         card.setStrokeColor(ColorStateList.valueOf(Color.rgb(43, 58, 75)));
@@ -461,15 +465,22 @@ public final class MainActivity extends Activity {
         if (primary) button.setTypeface(button.getTypeface(), android.graphics.Typeface.BOLD);
         button.setFocusable(true);
         button.setFocusableInTouchMode(true);
-        button.setMinHeight(dp(44));
-        button.setPadding(dp(16), dp(8), dp(16), dp(8));
-        button.setTextColor(Color.WHITE);
-        button.setBackgroundTintList(ColorStateList.valueOf(normalBackground));
+        button.setMinHeight(dp(40));
+        button.setPadding(dp(14), dp(7), dp(14), dp(7));
+        button.setTextColor(primary ? Color.rgb(43, 29, 8) : Color.WHITE);
+        button.setBackground(primary ? goldButtonBackground(false)
+                : new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        new int[]{SURFACE_HIGH, SURFACE}));
         button.setOnFocusChangeListener((view, focused) -> {
-            view.setBackgroundTintList(ColorStateList.valueOf(
-                    focused && primary ? ACCENT_HIGHLIGHT
-                            : focused ? Color.rgb(63, 83, 105) : normalBackground));
-            button.setTextColor(Color.WHITE);
+            if (primary) {
+                view.setBackground(goldButtonBackground(focused));
+                button.setTextColor(Color.rgb(43, 29, 8));
+            } else {
+                view.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        focused ? new int[]{Color.rgb(63, 83, 105), SURFACE_HIGH}
+                                : new int[]{SURFACE_HIGH, SURFACE}));
+                button.setTextColor(Color.WHITE);
+            }
             view.setElevation(dp(focused ? 8 : 2));
         });
     }
@@ -477,27 +488,39 @@ public final class MainActivity extends Activity {
     private void stylePrimaryButton(MaterialButton button) {
         button.setAllCaps(true);
         button.setTypeface(button.getTypeface(), android.graphics.Typeface.BOLD);
-        button.setTextColor(Color.WHITE);
-        button.setBackgroundTintList(ColorStateList.valueOf(ACCENT));
+        button.setTextColor(Color.rgb(43, 29, 8));
+        button.setBackground(goldButtonBackground(false));
         button.setStrokeColor(ColorStateList.valueOf(ACCENT_STROKE));
-        button.setStrokeWidth(dp(2));
-        button.setCornerRadius(dp(10));
+        button.setStrokeWidth(dp(1));
+        button.setCornerRadius(dp(9));
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinHeight(dp(44));
-        button.setPadding(dp(18), dp(10), dp(18), dp(10));
+        button.setMinHeight(dp(40));
+        button.setPadding(dp(15), dp(8), dp(15), dp(8));
         button.setMinWidth(0);
         button.setGravity(Gravity.CENTER);
         button.setFocusable(true);
         button.setFocusableInTouchMode(true);
         button.setOnFocusChangeListener((view, focused) -> {
-            button.setBackgroundTintList(ColorStateList.valueOf(
-                    focused ? ACCENT_HIGHLIGHT : ACCENT));
+            button.setBackground(goldButtonBackground(focused));
+            button.setTextColor(Color.rgb(43, 29, 8));
             button.setStrokeColor(ColorStateList.valueOf(
                     focused ? Color.WHITE : ACCENT_STROKE));
-            button.setStrokeWidth(dp(focused ? 4 : 2));
+            button.setStrokeWidth(dp(focused ? 3 : 1));
             view.setElevation(dp(focused ? 8 : 2));
         });
+    }
+
+    private GradientDrawable goldButtonBackground(boolean focused) {
+        GradientDrawable background = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                focused
+                        ? new int[]{GOLD_FOCUS_TOP, GOLD_FOCUS_BOTTOM}
+                        : new int[]{GOLD_TOP, GOLD_BOTTOM});
+        background.setCornerRadius(dp(9));
+        background.setStroke(dp(focused ? 2 : 1),
+                focused ? Color.WHITE : ACCENT_STROKE);
+        return background;
     }
 
     private void styleSwitchFocus(SwitchMaterial toggle) {

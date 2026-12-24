@@ -10,6 +10,8 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
+import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
@@ -107,7 +109,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .build();
         OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(httpClient)
-                .setUserAgent("TestCast/0.5.2");
+                .setUserAgent("TestCast/0.5.6");
         DefaultDataSource.Factory dataSourceFactory =
                 new DefaultDataSource.Factory(appContext, httpFactory);
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(appContext)
@@ -153,6 +155,34 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             @Override
             public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
                 publishState(null);
+            }
+
+            @Override
+            public void onTracksChanged(Tracks tracks) {
+                for (Tracks.Group group : tracks.getGroups()) {
+                    String type = group.getType() == C.TRACK_TYPE_VIDEO ? "VIDEO"
+                            : group.getType() == C.TRACK_TYPE_AUDIO ? "AUDIO"
+                            : "TYPE_" + group.getType();
+                    for (int i = 0; i < group.length; i++) {
+                        androidx.media3.common.Format format = group.getTrackFormat(i);
+                        Log.i(TAG, "Track " + type + " selected=" + group.isTrackSelected(i)
+                                + " mime=" + format.sampleMimeType
+                                + " codecs=" + format.codecs
+                                + " size=" + format.width + "x" + format.height
+                                + " language=" + format.language);
+                    }
+                }
+            }
+
+            @Override
+            public void onVideoSizeChanged(VideoSize size) {
+                Log.i(TAG, "Video size=" + size.width + "x" + size.height
+                        + " pixelRatio=" + size.pixelWidthHeightRatio);
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+                Log.i(TAG, "First video frame rendered");
             }
 
             @Override

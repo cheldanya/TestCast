@@ -8,6 +8,10 @@ import android.content.ServiceConnection;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
@@ -26,10 +30,75 @@ public final class CastPlaybackActivity extends Activity {
     private ReceiverService receiverService;
     private Player attachedPlayer;
     private boolean bound;
+    private final Handler watchdog = new Handler(Looper.getMainLooper());
+    private boolean playbackAttemptStarted;
+    private boolean closeRequested;
+    private long bufferingSinceMs;
+    private long lastProgressAtMs;
+    private long lastPositionMs;
+    private static final long BUFFERING_LIMIT_MS = 40_000L;
+    private static final long STALL_LIMIT_MS = 45_000L;
+
+    private final Runnable playbackWatchdog = new Runnable() {
+        @Override public void run() {
+            Player player = attachedPlayer;
+            if (player == null || closeRequested || isFinishing()) return;
+            long now = SystemClock.elapsedRealtime();
+            int state = player.getPlaybackState();
+            if (state == Player.STATE_BUFFERING) {
+                if (bufferingSinceMs == 0L) bufferingSinceMs = now;
+                if (now - bufferingSinceMs >= BUFFERING_LIMIT_MS) {
+                    Log.w("TestCast/Playback", "Closing stalled Cast surface: buffering timeout");
+                    closePlaybackTask();
+                    return;
+                }
+            } else {
+                bufferingSinceMs = 0L;
+            }
+
+            if (state == Player.STATE_READY && player.getPlayWhenReady()) {
+                long position = player.getCurrentPosition();
+                if (position > lastPositionMs + 250L) {
+                    lastPositionMs = position;
+                    lastProgressAtMs = now;
+                } else if (lastProgressAtMs == 0L) {
+                    lastProgressAtMs = now;
+                } else if (now - lastProgressAtMs >= STALL_LIMIT_MS) {
+                    Log.w("TestCast/Playback", "Closing stalled Cast surface: playback position stopped");
+                    closePlaybackTask();
+                    return;
+                }
+            } else {
+                lastProgressAtMs = 0L;
+                if (state == Player.STATE_IDLE && playbackAttemptStarted) {
+                    Log.i("TestCast/Playback", "Closing Cast surface after player returned to IDLE");
+                    closePlaybackTask();
+                    return;
+                }
+            }
+            watchdog.postDelayed(this, 5_000L);
+        }
+    };
 
     private final Player.Listener playbackListener = new Player.Listener() {
         @Override public void onPlaybackStateChanged(int state) {
+            if (state == Player.STATE_BUFFERING || state == Player.STATE_READY) {
+                playbackAttemptStarted = true;
+            }
             if (state == Player.STATE_ENDED) closePlaybackTask();
+            else if (state == Player.STATE_IDLE && playbackAttemptStarted) closePlaybackTask();
+            else if (state == Player.STATE_BUFFERING) {
+                bufferingSinceMs = SystemClock.elapsedRealtime();
+            } else if (state == Player.STATE_READY) {
+                bufferingSinceMs = 0L;
+                lastPositionMs = attachedPlayer == null ? 0L : attachedPlayer.getCurrentPosition();
+                lastProgressAtMs = SystemClock.elapsedRealtime();
+            }
+        }
+
+        @Override public void onPlayerError(androidx.media3.common.PlaybackException error) {
+            Log.e("TestCast/Playback", "Closing Cast surface after player error", error);
+            closePlaybackTask();
         }
     };
 
@@ -79,10 +148,13 @@ public final class CastPlaybackActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
-        bound = bindService(new Intent(this,ReceiverService.class),connection,Context.BIND_AUTO_CREATE);
+        bound = bindService(new Intent(this, ReceiverService.class), connection, Context.BIND_AUTO_CREATE);
+        watchdog.removeCallbacks(playbackWatchdog);
+        watchdog.postDelayed(playbackWatchdog, 5_000L);
     }
 
     @Override protected void onStop() {
+        watchdog.removeCallbacks(playbackWatchdog);
         detachPlayer();
         if(bound){unbindService(connection);bound=false;receiverService=null;}
         super.onStop();
@@ -99,7 +171,9 @@ public final class CastPlaybackActivity extends Activity {
      */
     private void closePlaybackTask() {
         runOnUiThread(() -> {
-            if (!isFinishing()) {
+            if (!isFinishing() && !closeRequested) {
+                closeRequested = true;
+                watchdog.removeCallbacks(playbackWatchdog);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                     finishAndRemoveTask();
                 } else {
@@ -120,11 +194,19 @@ public final class CastPlaybackActivity extends Activity {
             }
             playerView.setPlayer(player);
             playerView.requestFocus();
-            if (player.getPlaybackState() == Player.STATE_ENDED) closePlaybackTask();
+            if (player.getPlaybackState() == Player.STATE_BUFFERING
+                    || player.getPlaybackState() == Player.STATE_READY) {
+                playbackAttemptStarted = true;
+            }
+            if (player.getPlaybackState() == Player.STATE_ENDED
+                    || player.getPlayerError() != null) closePlaybackTask();
+            else watchdog.removeCallbacks(playbackWatchdog);
+            watchdog.postDelayed(playbackWatchdog, 5_000L);
         }
     }
 
     private void detachPlayer() {
+        watchdog.removeCallbacks(playbackWatchdog);
         if(attachedPlayer!=null){attachedPlayer.removeListener(playbackListener);attachedPlayer=null;}
         if(playerView!=null)playerView.setPlayer(null);
     }
