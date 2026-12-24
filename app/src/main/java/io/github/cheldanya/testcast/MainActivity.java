@@ -23,7 +23,6 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.Toast;
 import android.text.InputType;
 import android.widget.TextView;
@@ -67,7 +66,6 @@ public final class MainActivity extends Activity {
     private SwitchMaterial castSwitch;
     private SwitchMaterial dialSwitch;
     private SwitchMaterial proxySwitch;
-    private SwitchMaterial fullLogSwitch;
     private TextView logInfo;
     private TextView castJsonStatus;
     private static final int REQUEST_CAST_JSON = 4209;
@@ -107,15 +105,13 @@ public final class MainActivity extends Activity {
 
         ReceiverSettings settings = new ReceiverSettings(this);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(14), dp(7), dp(14), dp(7));
-        scroll.addView(root, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.setGravity(Gravity.TOP);
+        root.setBackgroundColor(BG);
+        root.setClipToPadding(false);
+        root.setClipChildren(false);
+        root.setPadding(dp(14), dp(6), dp(14), dp(6));
 
         root.addView(buildHeader(), matchWrap());
 
@@ -148,20 +144,28 @@ public final class MainActivity extends Activity {
                 "Tube Dial", "HTTP :8008 · SSDP :1900",
                 "Обнаружение и запуск YouTube", dialSwitch, false), dialParams);
 
-        // Utility panels share one row to keep the TV dashboard compact.
-        LinearLayout utilityRow = new LinearLayout(this);
-        utilityRow.setOrientation(LinearLayout.HORIZONTAL);
-        utilityRow.setGravity(Gravity.TOP);
-        LinearLayout.LayoutParams utilityRowParams = matchWrap();
-        utilityRowParams.topMargin = dp(8);
-        root.addView(utilityRow, utilityRowParams);
+        // Offset two-column layout: diagnostics sits directly below SOCKS5 on the left,
+        // while receiver state and Cast identity form the right column.
+        LinearLayout columnsRow = new LinearLayout(this);
+        columnsRow.setOrientation(LinearLayout.HORIZONTAL);
+        columnsRow.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams columnsParams = matchWrap();
+        columnsParams.topMargin = dp(7);
+        root.addView(columnsRow, columnsParams);
+
+        LinearLayout leftColumn = vertical(0, 0, dp(4), 0);
+        LinearLayout rightColumn = vertical(dp(4), 0, 0, 0);
+        columnsRow.addView(leftColumn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        columnsRow.addView(rightColumn, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
 
         MaterialCardView proxyCard = card();
         proxyCard.setCardBackgroundColor(SURFACE);
         LinearLayout proxyBody = new LinearLayout(this);
         proxyBody.setOrientation(LinearLayout.HORIZONTAL);
         proxyBody.setGravity(Gravity.CENTER_VERTICAL);
-        proxyBody.setPadding(dp(8), dp(5), dp(8), dp(5));
+        proxyBody.setPadding(dp(8), dp(3), dp(8), dp(3));
         proxyCard.addView(proxyBody);
 
         proxySwitch = new SwitchMaterial(this);
@@ -170,8 +174,7 @@ public final class MainActivity extends Activity {
         proxySwitch.setTextSize(13);
         styleSwitchFocus(proxySwitch);
         proxySwitch.setShowText(false);
-        proxySwitch.setUseMaterialThemeColors(false);
-        proxySwitch.setMinHeight(dp(40));
+        proxySwitch.setMinHeight(dp(38));
         proxySwitch.setFocusable(true);
         proxySwitch.setChecked(settings.isSocksProxyEnabled());
         proxyBody.addView(proxySwitch, new LinearLayout.LayoutParams(
@@ -185,103 +188,76 @@ public final class MainActivity extends Activity {
         proxyButtonParams.leftMargin = dp(5);
         proxyBody.addView(proxyConfigure, proxyButtonParams);
 
-        MaterialCardView statusCard = card();
-        statusCard.setCardBackgroundColor(SURFACE);
-        LinearLayout statusBody = vertical(dp(10), dp(8), dp(10), dp(8));
-        statusCard.addView(statusBody);
-        TextView statusTitle = text("Состояние приёмников", 15, TEXT, true);
-        statusBody.addView(statusTitle, matchWrap());
-
-        castStatus = text("Cast · ожидание", 13, SECONDARY, false);
-        LinearLayout.LayoutParams row1 = matchWrap();
-        row1.topMargin = dp(8);
-        statusBody.addView(castStatus, row1);
-
-        dialStatus = text("Tube Dial · ожидание", 13, SECONDARY, false);
-        LinearLayout.LayoutParams row2 = matchWrap();
-        row2.topMargin = dp(5);
-        statusBody.addView(dialStatus, row2);
-
-        runtimeStatus = text("Подключение к службе…", 12, SECONDARY, false);
-        LinearLayout.LayoutParams runtimeParams = matchWrap();
-        runtimeParams.topMargin = dp(8);
-        statusBody.addView(runtimeStatus, runtimeParams);
-
-        LinearLayout.LayoutParams proxyCardParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        proxyCardParams.rightMargin = dp(7);
-        utilityRow.addView(proxyCard, proxyCardParams);
-
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        statusParams.leftMargin = dp(7);
-        utilityRow.addView(statusCard, statusParams);
-
-        // Diagnostics and Cast identity sit side by side in compact utility cards.
-        LinearLayout panelsRow = new LinearLayout(this);
-        panelsRow.setOrientation(LinearLayout.HORIZONTAL);
-        panelsRow.setGravity(Gravity.TOP);
-        LinearLayout.LayoutParams panelsParams = matchWrap();
-        panelsParams.topMargin = dp(9);
-        root.addView(panelsRow, panelsParams);
+        leftColumn.addView(proxyCard, matchWrap());
 
         MaterialCardView loggingCard = card();
         loggingCard.setCardBackgroundColor(SURFACE);
-        LinearLayout loggingBody = vertical(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout loggingBody = vertical(dp(9), dp(6), dp(9), dp(6));
         loggingCard.addView(loggingBody);
         loggingBody.addView(text("Диагностика", 15, TEXT, true), matchWrap());
         loggingBody.addView(text("Журнал TLS, Cast, DIAL и плеера",
                 11, SECONDARY, false), matchWrap());
-        fullLogSwitch = new SwitchMaterial(this);
-        fullLogSwitch.setText("Полный журнал");
-        fullLogSwitch.setTextColor(TEXT);
-        fullLogSwitch.setTextSize(13);
-        fullLogSwitch.setShowText(false);
-        fullLogSwitch.setUseMaterialThemeColors(false);
-        fullLogSwitch.setMinHeight(dp(40));
-        fullLogSwitch.setFocusable(true);
-        fullLogSwitch.setChecked(settings.isFullLoggingEnabled());
-        styleSwitchFocus(fullLogSwitch);
-        loggingBody.addView(fullLogSwitch, matchWrap());
         logInfo = text(DiagnosticFileLogger.getInstance(this).getLogPathLabel(),
                 10, SECONDARY, false);
-        logInfo.setMaxLines(2);
+        logInfo.setMaxLines(1);
         logInfo.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams logInfoParams = matchWrap();
-        logInfoParams.topMargin = dp(2);
+        logInfoParams.topMargin = dp(3);
         loggingBody.addView(logInfo, logInfoParams);
         MaterialButton shareLog = new MaterialButton(this);
-        shareLog.setText("ПОДЕЛИТЬСЯ");
+        shareLog.setText("ПОДЕЛИТЬСЯ ЖУРНАЛОМ");
         stylePrimaryButton(shareLog);
         LinearLayout.LayoutParams shareParams = matchWrap();
-        shareParams.topMargin = dp(5);
+        shareParams.topMargin = dp(4);
         loggingBody.addView(shareLog, shareParams);
         shareLog.setOnClickListener(v -> shareDiagnosticLog());
-        LinearLayout.LayoutParams loggingCardParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        loggingCardParams.rightMargin = dp(5);
-        panelsRow.addView(loggingCard, loggingCardParams);
+        LinearLayout.LayoutParams loggingCardParams = matchWrap();
+        loggingCardParams.topMargin = dp(7);
+        leftColumn.addView(loggingCard, loggingCardParams);
+
+        MaterialCardView statusCard = card();
+        statusCard.setCardBackgroundColor(SURFACE);
+        LinearLayout statusBody = vertical(dp(9), dp(6), dp(9), dp(6));
+        statusCard.addView(statusBody);
+        statusBody.addView(text("Состояние приёмников", 15, TEXT, true), matchWrap());
+
+        castStatus = text("Cast · ожидание", 13, SECONDARY, false);
+        LinearLayout.LayoutParams row1 = matchWrap();
+        row1.topMargin = dp(6);
+        statusBody.addView(castStatus, row1);
+
+        dialStatus = text("Tube Dial · ожидание", 13, SECONDARY, false);
+        LinearLayout.LayoutParams row2 = matchWrap();
+        row2.topMargin = dp(3);
+        statusBody.addView(dialStatus, row2);
+
+        runtimeStatus = text("Подключение к службе…", 11, SECONDARY, false);
+        runtimeStatus.setMaxLines(3);
+        runtimeStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams runtimeParams = matchWrap();
+        runtimeParams.topMargin = dp(5);
+        statusBody.addView(runtimeStatus, runtimeParams);
+        rightColumn.addView(statusCard, matchWrap());
 
         MaterialCardView castJsonCard = card();
         castJsonCard.setCardBackgroundColor(SURFACE);
-        LinearLayout castJsonBody = vertical(dp(10), dp(8), dp(10), dp(8));
+        LinearLayout castJsonBody = vertical(dp(9), dp(6), dp(9), dp(6));
         castJsonCard.addView(castJsonBody);
         castJsonBody.addView(text("Идентичность Cast", 15, TEXT, true), matchWrap());
         castJsonStatus = text(CastJsonBundle.status(this), 11, SECONDARY, false);
-        castJsonStatus.setMaxLines(3);
+        castJsonStatus.setMaxLines(2);
         castJsonStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
         castJsonBody.addView(castJsonStatus, matchWrap());
         MaterialButton importCastJson = new MaterialButton(this);
         importCastJson.setText("ИМПОРТ JSON");
         stylePrimaryButton(importCastJson);
         LinearLayout.LayoutParams importParams = matchWrap();
-        importParams.topMargin = dp(5);
+        importParams.topMargin = dp(4);
         castJsonBody.addView(importCastJson, importParams);
         importCastJson.setOnClickListener(v -> openCastJsonPicker());
-        LinearLayout.LayoutParams castJsonCardParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        castJsonCardParams.leftMargin = dp(5);
-        panelsRow.addView(castJsonCard, castJsonCardParams);
+        LinearLayout.LayoutParams castJsonCardParams = matchWrap();
+        castJsonCardParams.topMargin = dp(7);
+        rightColumn.addView(castJsonCard, castJsonCardParams);
 
         // Keep the restart action at the bottom, separated from the configuration cards.
         MaterialButton restart = new MaterialButton(this);
@@ -316,7 +292,7 @@ public final class MainActivity extends Activity {
 
         castSwitch.setChecked(settings.isCastEnabled());
         dialSwitch.setChecked(settings.isDialEnabled());
-        setContentView(scroll);
+        setContentView(root);
         castSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (updatingSwitches) return;
             if (receiverService != null) {
@@ -347,15 +323,6 @@ public final class MainActivity extends Activity {
                     : "SOCKS5 выключен", Toast.LENGTH_SHORT).show();
         });
         proxyConfigure.setOnClickListener(v -> showProxySettingsDialog());
-        fullLogSwitch.setOnCheckedChangeListener((button, checked) -> {
-            if (updatingSwitches) return;
-            if (receiverService != null) receiverService.setFullLoggingEnabled(checked);
-            else sendToggle(ReceiverService.ACTION_SET_LOGGING, checked);
-            logInfo.setText(DiagnosticFileLogger.getInstance(this).getLogPathLabel());
-            Toast.makeText(this, checked ? "Полный журнал сохраняется в файл"
-                    : "Запись остановлена, журнал сохранён", Toast.LENGTH_SHORT).show();
-        });
-
         castSwitch.setFocusable(true);
         castSwitch.requestFocus();
     }
@@ -416,7 +383,6 @@ public final class MainActivity extends Activity {
         toggle.setTextSize(14);
         styleSwitchFocus(toggle);
         toggle.setShowText(false);
-        toggle.setUseMaterialThemeColors(false);
         toggle.setMinHeight(dp(42));
         toggle.setFocusable(true);
         toggle.setContentDescription(title + ": включить или выключить");
@@ -511,13 +477,14 @@ public final class MainActivity extends Activity {
     private void styleSwitchFocus(SwitchMaterial toggle) {
         toggle.setUseMaterialThemeColors(false);
         int[][] switchStates = new int[][] {
-                new int[] { android.R.attr.state_checked },
-                new int[] { -android.R.attr.state_checked }
+                new int[] { android.R.attr.state_enabled, android.R.attr.state_checked },
+                new int[] { android.R.attr.state_enabled, -android.R.attr.state_checked },
+                new int[] { -android.R.attr.state_enabled }
         };
         toggle.setThumbTintList(new ColorStateList(switchStates,
-                new int[] { BUTTON_FOCUS_BLUE, SECONDARY }));
+                new int[] { BUTTON_FOCUS_BLUE, SECONDARY, Color.rgb(105, 116, 130) }));
         toggle.setTrackTintList(new ColorStateList(switchStates,
-                new int[] { Color.rgb(55, 105, 165), SURFACE_HIGH }));
+                new int[] { Color.rgb(55, 105, 165), SURFACE_HIGH, Color.rgb(45, 54, 65) }));
         toggle.setPadding(dp(8), toggle.getPaddingTop(), dp(8), toggle.getPaddingBottom());
         toggle.setOnFocusChangeListener((view, focused) -> {
             if (!focused) { view.setBackground(null); return; }
@@ -753,9 +720,6 @@ public final class MainActivity extends Activity {
         dialSwitch.setChecked(receiverService.isDialEnabled());
         if (proxySwitch != null) {
             proxySwitch.setChecked(new ReceiverSettings(this).isSocksProxyEnabled());
-        }
-        if (fullLogSwitch != null) {
-            fullLogSwitch.setChecked(new ReceiverSettings(this).isFullLoggingEnabled());
         }
         updatingSwitches = false;
     }
