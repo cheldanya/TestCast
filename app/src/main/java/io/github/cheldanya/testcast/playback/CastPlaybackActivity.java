@@ -234,6 +234,83 @@ public final class CastPlaybackActivity extends Activity {
         closePlaybackTask();
     }
 
+    private static final class QualityChoice {
+        final Tracks.Group group;
+        final int trackIndex;
+        final Format format;
+
+        QualityChoice(Tracks.Group group, int trackIndex, Format format) {
+            this.group = group;
+            this.trackIndex = trackIndex;
+            this.format = format;
+        }
+
+        String label() {
+            StringBuilder label = new StringBuilder();
+            if (format.height > 0) label.append(format.height).append("p");
+            else if (format.width > 0) label.append(format.width).append(" px");
+            else label.append("Видео");
+            if (format.bitrate > 0) {
+                label.append(" · ").append(String.format(java.util.Locale.US, "%.1f Мбит/с",
+                        format.bitrate / 1_000_000.0));
+            }
+            return label.toString();
+        }
+    }
+
+    /** Applies a real Media3 track-selection override; Auto restores adaptive selection. */
+    private void showQualityDialog() {
+        if (attachedPlayer == null) {
+            new AlertDialog.Builder(this).setTitle("Качество видео")
+                    .setMessage("Плеер ещё не подключён.")
+                    .setPositiveButton("ОК", null).show();
+            return;
+        }
+
+        List<QualityChoice> choices = new ArrayList<>();
+        for (Tracks.Group group : attachedPlayer.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                choices.add(new QualityChoice(group, i, group.getTrackFormat(i)));
+            }
+        }
+        Collections.sort(choices, (a, b) -> {
+            int byHeight = Integer.compare(b.format.height, a.format.height);
+            if (byHeight != 0) return byHeight;
+            return Integer.compare(b.format.bitrate, a.format.bitrate);
+        });
+
+        List<String> labels = new ArrayList<>();
+        labels.add("Автоматически");
+        for (QualityChoice choice : choices) labels.add(choice.label());
+        if (choices.isEmpty()) labels.add("Источник не предоставляет варианты качества");
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Качество видео")
+                .setItems(labels.toArray(new CharSequence[0]), (shown, which) -> {
+                    Player player = attachedPlayer;
+                    if (player == null) return;
+                    androidx.media3.common.TrackSelectionParameters.Builder parameters =
+                            player.getTrackSelectionParameters().buildUpon();
+                    if (which == 0) {
+                        parameters.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
+                        Log.i("TestCast/Playback", "Video quality set to automatic");
+                    } else if (which - 1 < choices.size()) {
+                        QualityChoice choice = choices.get(which - 1);
+                        parameters.setOverrideForType(new TrackSelectionOverride(
+                                choice.group.getMediaTrackGroup(), choice.trackIndex));
+                        Log.i("TestCast/Playback", "Video quality selected: " + choice.label());
+                    } else {
+                        return;
+                    }
+                    player.setTrackSelectionParameters(parameters.build());
+                })
+                .setNegativeButton("ЗАКРЫТЬ", null)
+                .create();
+        dialog.show();
+    }
+
 
     private void attachPlayer() {
         if(receiverService==null||playerView==null)return;
