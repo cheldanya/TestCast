@@ -58,10 +58,12 @@ public final class MainActivity extends Activity {
     private static final int ACCENT = Color.rgb(196, 148, 48);
     private static final int ACCENT_HIGHLIGHT = Color.rgb(236, 193, 91);
     private static final int ACCENT_STROKE = Color.rgb(126, 87, 28);
-    private static final int GOLD_TOP = Color.rgb(247, 211, 125);
-    private static final int GOLD_BOTTOM = Color.rgb(166, 112, 24);
-    private static final int GOLD_FOCUS_TOP = Color.rgb(255, 229, 160);
-    private static final int GOLD_FOCUS_BOTTOM = Color.rgb(194, 139, 43);
+    // Restrained amber-gold: a close tonal pair avoids the harsh yellow/orange split.
+    private static final int GOLD_TOP = Color.rgb(177, 124, 43);
+    private static final int GOLD_BOTTOM = Color.rgb(137, 87, 25);
+    private static final int GOLD_FOCUS_TOP = Color.rgb(194, 145, 57);
+    private static final int GOLD_FOCUS_BOTTOM = Color.rgb(153, 99, 29);
+    private static final int FOCUS_GLOW = Color.rgb(255, 218, 132);
 
     private TextView runtimeStatus;
     private TextView castStatus;
@@ -305,10 +307,25 @@ public final class MainActivity extends Activity {
         restart.setText("Перезапустить включённые службы");
         stylePrimaryButton(restart);
         restart.setOnClickListener(v -> {
-            if (receiverService != null) {
-                receiverService.restartEnabledReceivers();
-                refreshStatus();
+            if (receiverService == null) {
+                Toast.makeText(this, "Служба ещё не подключена", Toast.LENGTH_SHORT).show();
+                return;
             }
+            restart.setEnabled(false);
+            Toast.makeText(this, "Перезапуск приёмников…", Toast.LENGTH_SHORT).show();
+            uiHandler.post(() -> {
+                try {
+                    receiverService.restartEnabledReceivers();
+                    refreshStatus();
+                    Toast.makeText(this, "Приёмники перезапущены", Toast.LENGTH_SHORT).show();
+                } catch (RuntimeException error) {
+                    android.util.Log.e("TestCast/UI", "Receiver restart failed", error);
+                    Toast.makeText(this, "Ошибка перезапуска: " + error.getClass().getSimpleName(),
+                            Toast.LENGTH_LONG).show();
+                } finally {
+                    restart.setEnabled(true);
+                }
+            });
         });
         LinearLayout.LayoutParams restartParams = matchWrap();
         restartParams.topMargin = dp(8);
@@ -467,14 +484,14 @@ public final class MainActivity extends Activity {
         button.setFocusableInTouchMode(true);
         button.setMinHeight(dp(40));
         button.setPadding(dp(14), dp(7), dp(14), dp(7));
-        button.setTextColor(primary ? Color.rgb(43, 29, 8) : Color.WHITE);
+        button.setTextColor(Color.WHITE);
         button.setBackground(primary ? goldButtonBackground(false)
                 : new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                         new int[]{SURFACE_HIGH, SURFACE}));
         button.setOnFocusChangeListener((view, focused) -> {
             if (primary) {
                 view.setBackground(goldButtonBackground(focused));
-                button.setTextColor(Color.rgb(43, 29, 8));
+                button.setTextColor(Color.WHITE);
             } else {
                 view.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                         focused ? new int[]{Color.rgb(63, 83, 105), SURFACE_HIGH}
@@ -488,7 +505,7 @@ public final class MainActivity extends Activity {
     private void stylePrimaryButton(MaterialButton button) {
         button.setAllCaps(true);
         button.setTypeface(button.getTypeface(), android.graphics.Typeface.BOLD);
-        button.setTextColor(Color.rgb(43, 29, 8));
+        button.setTextColor(Color.WHITE);
         button.setBackground(goldButtonBackground(false));
         button.setStrokeColor(ColorStateList.valueOf(ACCENT_STROKE));
         button.setStrokeWidth(dp(1));
@@ -503,11 +520,13 @@ public final class MainActivity extends Activity {
         button.setFocusableInTouchMode(true);
         button.setOnFocusChangeListener((view, focused) -> {
             button.setBackground(goldButtonBackground(focused));
-            button.setTextColor(Color.rgb(43, 29, 8));
+            button.setTextColor(Color.WHITE);
             button.setStrokeColor(ColorStateList.valueOf(
-                    focused ? Color.WHITE : ACCENT_STROKE));
-            button.setStrokeWidth(dp(focused ? 3 : 1));
-            view.setElevation(dp(focused ? 8 : 2));
+                    focused ? FOCUS_GLOW : ACCENT_STROKE));
+            button.setStrokeWidth(dp(focused ? 4 : 1));
+            view.setScaleX(focused ? 1.045f : 1.0f);
+            view.setScaleY(focused ? 1.045f : 1.0f);
+            view.setElevation(dp(focused ? 10 : 2));
         });
     }
 
@@ -519,7 +538,7 @@ public final class MainActivity extends Activity {
                         : new int[]{GOLD_TOP, GOLD_BOTTOM});
         background.setCornerRadius(dp(9));
         background.setStroke(dp(focused ? 2 : 1),
-                focused ? Color.WHITE : ACCENT_STROKE);
+                focused ? FOCUS_GLOW : ACCENT_STROKE);
         return background;
     }
 

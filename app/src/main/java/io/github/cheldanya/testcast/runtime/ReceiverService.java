@@ -175,15 +175,34 @@ public final class ReceiverService extends Service {
 
     public boolean isFullLoggingEnabled() { return settings.isFullLoggingEnabled(); }
 
-    /** Recreates only the currently enabled listeners, useful after a Wi-Fi change. */
+    /** Restarts only receiver listeners; keeps this service and its playback engine alive. */
     public synchronized void restartEnabledReceivers() {
         boolean castEnabled = settings.isCastEnabled();
         boolean dialEnabled = settings.isDialEnabled();
-        stopReceivers();
-        settings.setCastEnabled(castEnabled);
-        settings.setDialEnabled(dialEnabled);
-        if (castEnabled || dialEnabled) enterForeground();
-        applyConfiguration();
+        Log.i(TAG, "Manual receiver restart requested cast=" + castEnabled + " dial=" + dialEnabled);
+
+        // Do not call stopReceivers(): it tears down the whole runtime state and
+        // releases the multicast lock. Recreate just the network listeners.
+        stopCast();
+        stopDial();
+
+        if (castEnabled || dialEnabled || settings.isFullLoggingEnabled()) {
+            enterForeground();
+        }
+        if (castEnabled || dialEnabled) acquireMulticastLock();
+        if (castEnabled) ensureCastStarted();
+        if (dialEnabled) ensureDialStarted();
+
+        runtimeStarted = castRunning || dialRunning;
+        if (runtimeStarted) {
+            refreshRuntimeMessage();
+        } else if (settings.isFullLoggingEnabled()) {
+            runtimeMessage = "Оба приёмника выключены\\nПолное логирование активно";
+        } else {
+            runtimeMessage = "Оба приёмника выключены";
+            releaseMulticastLock();
+        }
+        Log.i(TAG, "Manual receiver restart complete: " + runtimeMessage.replace("\\n", " | "));
     }
 
     private void registerNetworkMonitor() {
