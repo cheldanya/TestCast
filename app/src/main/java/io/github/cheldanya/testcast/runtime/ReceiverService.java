@@ -38,7 +38,6 @@ public final class ReceiverService extends Service {
     public static final String ACTION_STOP = "io.github.cheldanya.testcast.action.STOP";
     public static final String ACTION_SET_CAST = "io.github.cheldanya.testcast.action.SET_CAST";
     public static final String ACTION_SET_DIAL = "io.github.cheldanya.testcast.action.SET_DIAL";
-    public static final String ACTION_SET_LOGGING = "io.github.cheldanya.testcast.action.SET_LOGGING";
     public static final String EXTRA_ENABLED = "enabled";
 
     private static final String CHANNEL_ID = "testcast_runtime";
@@ -107,16 +106,12 @@ public final class ReceiverService extends Service {
             settings.setCastEnabled(intent.getBooleanExtra(EXTRA_ENABLED, false));
         } else if (ACTION_SET_DIAL.equals(action)) {
             settings.setDialEnabled(intent.getBooleanExtra(EXTRA_ENABLED, false));
-        } else if (ACTION_SET_LOGGING.equals(action)) {
-            DiagnosticFileLogger.getInstance(this).setEnabled(
-                    intent.getBooleanExtra(EXTRA_ENABLED, false));
         }
 
-        if (settings.isCastEnabled() || settings.isDialEnabled()
-                || settings.isFullLoggingEnabled()) enterForeground();
+        if (settings.isCastEnabled() || settings.isDialEnabled()) enterForeground();
         applyConfiguration();
 
-        if (!runtimeStarted && !settings.isFullLoggingEnabled()) {
+        if (!runtimeStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE);
             stopSelf(startId);
             return START_NOT_STICKY;
@@ -150,30 +145,28 @@ public final class ReceiverService extends Service {
     public CastSessionRouter getSessionRouter() { return sessionRouter; }
     public synchronized String getRuntimeStatus() { return runtimeMessage; }
 
+    /** Stops playback when the viewer closes the full-screen video surface. */
+    public synchronized void stopPlaybackFromUi() {
+        if (sessionRouter != null) sessionRouter.closeSession();
+        if (playback != null) playback.stop();
+        refreshRuntimeMessage();
+    }
+
     /** Updates Cast only; YouTube DIAL is not restarted or interrupted. */
     public synchronized void setCastEnabled(boolean enabled) {
         settings.setCastEnabled(enabled);
-        if (enabled || settings.isFullLoggingEnabled()) enterForeground();
+        if (enabled) enterForeground();
         applyConfiguration();
-        if (!runtimeStarted && !settings.isFullLoggingEnabled()) stopSelf();
+        if (!runtimeStarted) stopSelf();
     }
 
     /** Updates YouTube DIAL only; Cast is not restarted or interrupted. */
     public synchronized void setDialEnabled(boolean enabled) {
         settings.setDialEnabled(enabled);
-        if (enabled || settings.isFullLoggingEnabled()) enterForeground();
-        applyConfiguration();
-        if (!runtimeStarted && !settings.isFullLoggingEnabled()) stopSelf();
-    }
-
-    public synchronized void setFullLoggingEnabled(boolean enabled) {
-        DiagnosticFileLogger.getInstance(this).setEnabled(enabled);
         if (enabled) enterForeground();
         applyConfiguration();
-        if (!runtimeStarted && !enabled) stopSelf();
+        if (!runtimeStarted) stopSelf();
     }
-
-    public boolean isFullLoggingEnabled() { return settings.isFullLoggingEnabled(); }
 
     /** Restarts only receiver listeners; keeps this service and its playback engine alive. */
     public synchronized void restartEnabledReceivers() {
@@ -186,7 +179,7 @@ public final class ReceiverService extends Service {
         stopCast();
         stopDial();
 
-        if (castEnabled || dialEnabled || settings.isFullLoggingEnabled()) {
+        if (castEnabled || dialEnabled) {
             enterForeground();
         }
         if (castEnabled || dialEnabled) acquireMulticastLock();
@@ -196,8 +189,6 @@ public final class ReceiverService extends Service {
         runtimeStarted = castRunning || dialRunning;
         if (runtimeStarted) {
             refreshRuntimeMessage();
-        } else if (settings.isFullLoggingEnabled()) {
-            runtimeMessage = "Оба приёмника выключены\\nПолное логирование активно";
         } else {
             runtimeMessage = "Оба приёмника выключены";
             releaseMulticastLock();
@@ -318,12 +309,7 @@ public final class ReceiverService extends Service {
         } else {
             releaseMulticastLock();
             runtimeMessage = "Оба приёмника выключены";
-            if (settings.isFullLoggingEnabled()) {
-                runtimeMessage += "\nПолное логирование активно";
-                enterForeground();
-            } else {
-                stopForeground(STOP_FOREGROUND_REMOVE);
-            }
+            stopForeground(STOP_FOREGROUND_REMOVE);
         }
 
         Log.i(TAG, runtimeMessage.replace("\n", " | "));
@@ -344,7 +330,6 @@ public final class ReceiverService extends Service {
                 ? (dialRunning ? "активен" : "ошибка запуска") : "выключен");
         text.append("\nHTTP :8008 · SSDP :1900");
         if (!dialError.isEmpty()) text.append("\nDIAL: ").append(dialError);
-        if (settings.isFullLoggingEnabled()) text.append("\nФайловый лог · активен");
         if (playback != null && !playback.getLastError().isEmpty()) {
             text.append("\nPlayback: ").append(abbreviate(playback.getLastError(), 180));
         }
