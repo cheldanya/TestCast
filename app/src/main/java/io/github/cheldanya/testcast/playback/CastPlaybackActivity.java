@@ -181,8 +181,9 @@ public final class CastPlaybackActivity extends Activity {
         qualityParams.setMargins(0, dp(22), dp(24), 0);
         qualityButton.setVisibility(View.GONE);
         root.addView(qualityButton, qualityParams);
-        playerView.setControllerVisibilityListener(visibility ->
-                qualityButton.setVisibility(visibility == View.VISIBLE ? View.VISIBLE : View.GONE));
+        playerView.setControllerVisibilityListener(
+                (PlayerView.ControllerVisibilityListener) visibility ->
+                        qualityButton.setVisibility(visibility));
 
         setContentView(root);
         playerView.requestFocus();
@@ -232,6 +233,10 @@ public final class CastPlaybackActivity extends Activity {
     @Override
     public void onBackPressed() {
         closePlaybackTask();
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private static final class QualityChoice {
