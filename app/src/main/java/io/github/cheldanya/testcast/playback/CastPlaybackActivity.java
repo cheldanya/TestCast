@@ -1,6 +1,7 @@
 package io.github.cheldanya.testcast.playback;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -16,7 +17,19 @@ import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.Button;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+import androidx.media3.common.C;
+import androidx.media3.common.Format;
+import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.Tracks;
 
 import androidx.media3.common.Player;
 import androidx.media3.ui.AspectRatioFrameLayout;
@@ -141,7 +154,31 @@ public final class CastPlaybackActivity extends Activity {
         playerView.setFocusableInTouchMode(true);
         playerView.setContentDescription("Cast video player");
         root.addView(playerView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,FrameLayout.LayoutParams.MATCH_PARENT,Gravity.CENTER));
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
+
+        Button qualityButton = new Button(this);
+        qualityButton.setText("КАЧЕСТВО");
+        qualityButton.setTextColor(Color.WHITE);
+        qualityButton.setTextSize(12);
+        qualityButton.setTypeface(qualityButton.getTypeface(), Typeface.BOLD);
+        qualityButton.setAllCaps(false);
+        qualityButton.setMinWidth(0);
+        qualityButton.setMinHeight(dp(38));
+        qualityButton.setPadding(dp(12), 0, dp(12), 0);
+        GradientDrawable qualityBackground = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.rgb(40, 105, 180), Color.rgb(88, 75, 170)});
+        qualityBackground.setCornerRadius(dp(10));
+        qualityBackground.setStroke(dp(1), Color.rgb(145, 190, 245));
+        qualityButton.setBackground(qualityBackground);
+        qualityButton.setFocusable(true);
+        qualityButton.setOnClickListener(v -> showQualityDialog());
+        FrameLayout.LayoutParams qualityParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, dp(38), Gravity.TOP | Gravity.END);
+        qualityParams.setMargins(0, dp(22), dp(24), 0);
+        root.addView(qualityButton, qualityParams);
+
         setContentView(root);
         playerView.requestFocus();
     }
@@ -181,6 +218,84 @@ public final class CastPlaybackActivity extends Activity {
                 }
             }
         });
+    }
+
+
+    private static final class QualityChoice {
+        final Tracks.Group group;
+        final int trackIndex;
+        final Format format;
+        QualityChoice(Tracks.Group group, int trackIndex, Format format) {
+            this.group = group;
+            this.trackIndex = trackIndex;
+            this.format = format;
+        }
+        String label() {
+            StringBuilder label = new StringBuilder();
+            if (format.height > 0) label.append(format.height).append("p");
+            else if (format.width > 0) label.append(format.width).append(" px");
+            else label.append("Видео");
+            if (format.bitrate > 0) {
+                label.append(" · ").append(String.format(java.util.Locale.US, "%.1f Мбит/с",
+                        format.bitrate / 1_000_000.0));
+            }
+            return label.toString();
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private void showQualityDialog() {
+        if (attachedPlayer == null) {
+            new AlertDialog.Builder(this).setTitle("Качество видео")
+                    .setMessage("Плеер ещё не подключён.")
+                    .setPositiveButton("ОК", null).show();
+            return;
+        }
+        List<QualityChoice> choices = new ArrayList<>();
+        for (Tracks.Group group : attachedPlayer.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < group.length; i++) {
+                if (!group.isTrackSupported(i)) continue;
+                choices.add(new QualityChoice(group, i, group.getTrackFormat(i)));
+            }
+        }
+        Collections.sort(choices, (a, b) -> {
+            int byHeight = Integer.compare(b.format.height, a.format.height);
+            if (byHeight != 0) return byHeight;
+            return Integer.compare(b.format.bitrate, a.format.bitrate);
+        });
+        List<String> labels = new ArrayList<>();
+        labels.add("Автоматически");
+        for (QualityChoice choice : choices) labels.add(choice.label());
+        if (choices.isEmpty()) {
+            labels.add("Доступные варианты появятся после загрузки потока");
+        }
+        CharSequence[] items = labels.toArray(new CharSequence[0]);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Качество видео")
+                .setItems(items, (shown, which) -> {
+                    if (attachedPlayer == null) return;
+                    androidx.media3.common.TrackSelectionParameters.Builder parameters =
+                            attachedPlayer.getTrackSelectionParameters().buildUpon();
+                    if (which == 0) {
+                        parameters.clearOverridesOfType(C.TRACK_TYPE_VIDEO);
+                        Log.i("TestCast/Playback", "Video quality set to automatic");
+                    } else if (which - 1 < choices.size()) {
+                        QualityChoice choice = choices.get(which - 1);
+                        parameters.setOverrideForType(new TrackSelectionOverride(
+                                choice.group.getMediaTrackGroup(), choice.trackIndex));
+                        Log.i("TestCast/Playback", "Video quality selected: " + choice.label());
+                    } else {
+                        return;
+                    }
+                    attachedPlayer.setTrackSelectionParameters(parameters.build());
+                })
+                .setNegativeButton("ЗАКРЫТЬ", null)
+                .create();
+        dialog.show();
     }
 
     private void attachPlayer() {
