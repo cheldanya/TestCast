@@ -98,8 +98,10 @@ public final class CastSessionRouter {
         try {
             JSONObject message = new JSONObject(data);
             JSONObject media = message.optJSONObject("media");
-            return "LOAD".equals(message.optString("type", ""))
-                    && media != null && !media.optString("contentId", "").isEmpty();
+            if (!"LOAD".equals(message.optString("type", "")) || media == null) return false;
+            return !media.optString("contentId", "").trim().isEmpty()
+                    || !media.optString("contentUrl", "").trim().isEmpty()
+                    || !media.optString("entity", "").trim().isEmpty();
         } catch (JSONException ignored) { return false; }
     }
 
