@@ -70,14 +70,50 @@ public class CastMediaControllerTest {
         CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
         router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
                 + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-a\\\"}\"}");
+        router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
+                + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-b\\\"}\"}");
         List<String> responses = router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.media\","
                 + "\"senderId\":\"sender-a\",\"data\":\"{\\\"type\\\":\\\"LOAD\\\","
                 + "\\\"requestId\\\":1,\\\"media\\\":{\\\"contentId\\\":\\\"https://example.test/a.mp4\\\"}}\"}");
 
         assertEquals(2, responses.size());
-        JSONObject first = new JSONObject(responses.get(0));
-        assertEquals("sender-a", first.getString("senderId"));
-        assertEquals(CastMediaController.MEDIA_NAMESPACE, first.getString("namespace"));
+        JSONObject direct = new JSONObject(responses.get(0));
+        JSONObject broadcast = new JSONObject(responses.get(1));
+        assertEquals("sender-a", direct.getString("senderId"));
+        assertEquals("sender-b", broadcast.getString("senderId"));
+        assertEquals(CastMediaController.MEDIA_NAMESPACE, direct.getString("namespace"));
+        assertEquals(CastMediaController.MEDIA_NAMESPACE, broadcast.getString("namespace"));
+    }
+
+    @Test
+    public void emptyLegacyDeviceAuthChallengeHasNoHashAlgorithmField() throws Exception {
+        CastProto.Message envelope = CastProto.parse(new byte[]{0x0A, 0x00});
+        byte[] challengeBytes = envelope.bytes(1);
+        CastProto.Message challenge = challengeBytes.length == 0
+                ? CastProto.message() : CastProto.parse(challengeBytes);
+
+        assertFalse(challenge.hasField(3));
+        assertEquals(0L, challenge.number(3, 0));
+    }
+
+    @Test
+    public void explicitSha1IsDistinguishableFromOmittedHashAlgorithm() throws Exception {
+        CastProto.Message envelope = CastProto.parse(
+                new byte[]{0x0A, 0x02, 0x18, 0x00});
+        CastProto.Message challenge = CastProto.parse(envelope.bytes(1));
+
+        assertTrue(challenge.hasField(3));
+        assertEquals(0L, challenge.number(3, 1));
+    }
+
+    @Test
+    public void explicitSha256IsPreserved() throws Exception {
+        CastProto.Message envelope = CastProto.parse(
+                new byte[]{0x0A, 0x02, 0x18, 0x01});
+        CastProto.Message challenge = CastProto.parse(envelope.bytes(1));
+
+        assertTrue(challenge.hasField(3));
+        assertEquals(1L, challenge.number(3, 0));
     }
 
     private static String loadRequest() {

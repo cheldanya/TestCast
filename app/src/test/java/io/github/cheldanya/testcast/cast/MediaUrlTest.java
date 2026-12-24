@@ -1,0 +1,63 @@
+package io.github.cheldanya.testcast.cast;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+
+public final class MediaUrlTest {
+    @Test
+    public void selectsFirstUrlFromPipeSeparatedFallbacks() {
+        assertEquals("https://cdn-a.example/video.mp4",
+                MediaUrl.first("https://cdn-a.example/video.mp4 | https://cdn-b.example/video.mp4"));
+    }
+
+    @Test
+    public void selectsFirstUrlFromOrSeparatedFallbacks() {
+        assertEquals("http://192.168.1.5:8080/movie",
+                MediaUrl.first("http://192.168.1.5:8080/movie or https://backup.example/movie"));
+    }
+
+    @Test
+    public void supportsEncodedSeparators() {
+        assertEquals("https://first.example/live.m3u8",
+                MediaUrl.first("https://first.example/live.m3u8%20or%20https://second.example/live.m3u8"));
+    }
+
+    @Test
+    public void leavesSingleUrlUntouched() {
+        String url = "https://media.example/video.mp4?token=a%2Fb%3D";
+        assertEquals(url, MediaUrl.first(url));
+    }
+
+    @Test
+    public void preservesEmbeddedUrlsWithoutAlternativeSeparator() {
+        String url = "https://gateway.example/play?redirect=https://cdn.example/video.mp4";
+        assertEquals(url, MediaUrl.first(url));
+    }
+
+    @Test
+    public void ignoresVlcMatroskaAudioLabelForExtensionlessMp4Endpoint() {
+        assertEquals("", MediaUrl.playbackMimeType(
+                "http://192.168.0.117:8010", "audio/x-matroska"));
+    }
+
+    @Test
+    public void urlExtensionOverridesMisleadingDeclaredMime() {
+        assertEquals("video/mp4", MediaUrl.playbackMimeType(
+                "http://192.168.0.117:8010/movie.mp4", "audio/x-matroska"));
+    }
+
+    @Test
+    public void recognizesHlsAndDashFromUrl() {
+        assertEquals("application/vnd.apple.mpegurl",
+                MediaUrl.playbackMimeType("https://cdn.example/live.m3u8", ""));
+        assertEquals("application/dash+xml",
+                MediaUrl.playbackMimeType("https://cdn.example/manifest.mpd", ""));
+    }
+
+    @Test
+    public void preservesReliableDeclaredMimeWhenUrlHasNoExtension() {
+        assertEquals("video/mp4", MediaUrl.playbackMimeType(
+                "http://192.168.0.117:8010", "video/mp4; codecs=avc1"));
+    }
+}

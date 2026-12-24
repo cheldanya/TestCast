@@ -78,6 +78,12 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         this(player, true, System::currentTimeMillis);
     }
 
+    @Override
+    public synchronized void onStateChanged(PlaybackEngine.State playbackState,
+                                            String errorMessage) {
+        onPlaybackStateChanged(playbackState, errorMessage);
+    }
+
     public synchronized boolean isActive() {
         return active;
     }
@@ -130,7 +136,8 @@ public final class CastMediaController implements PlaybackEngine.Listener {
 
     private void load(String senderId, int requestId, JSONObject request, List<Outbound> output) {
         JSONObject requestedMedia = request.optJSONObject("media");
-        String contentId = requestedMedia == null ? "" : requestedMedia.optString("contentId", "").trim();
+        String contentId = requestedMedia == null ? ""
+                : MediaUrl.first(requestedMedia.optString("contentId", "").trim());
         if (contentId.isEmpty()) {
             output.add(Outbound.to(senderId, invalidRequest(requestId)));
             return;
