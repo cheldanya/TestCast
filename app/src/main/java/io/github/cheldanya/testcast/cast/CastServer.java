@@ -470,7 +470,6 @@ public final class CastServer {
                     Log.i(TAG, "Receiver LAUNCH appId=" + appId + " sender=" + sender);
                     if (isSupportedApp(appId)) {
                         application = new ApplicationSession(appId, sender);
-                        requestPlaybackSurface();
                         JSONObject launchStatus = new JSONObject()
                                 .put("responseType", "LAUNCH_STATUS")
                                 .put("type", "LAUNCH_STATUS")
