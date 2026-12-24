@@ -378,6 +378,10 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         return url.newBuilder().query(null).fragment(null).build().toString();
     }
 
+    private static String safeHeader(String value) {
+        return sanitizeDiagnosticText(value);
+    }
+
     private static String safeRequestHeaders(Headers headers) {
         StringBuilder result = new StringBuilder();
         String[] names = {"User-Agent", "Accept", "Accept-Encoding", "Referer", "Origin", "Range"};
@@ -385,7 +389,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             String value = headers.get(name);
             if (value != null) {
                 if (result.length() > 0) result.append(", ");
-                result.append(name).append("=").append(value);
+                result.append(name).append("=").append(safeHeader(value));
             }
         }
         return result.toString();
