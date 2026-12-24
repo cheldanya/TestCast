@@ -101,7 +101,8 @@ public class CastMediaControllerTest {
                 .put("data", data).toString();
 
         List<String> responses = router.onEnvelope(envelope);
-        assertEquals(2, responses.size());
+        assertEquals(1, responses.size());
+        assertEquals("sender-a", new JSONObject(responses.get(0)).getString("senderId"));
         assertEquals("https://media.example/chrome.mp4", player.loadedUrl);
     }
 
