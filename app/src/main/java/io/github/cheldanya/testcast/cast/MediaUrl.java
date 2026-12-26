@@ -8,6 +8,37 @@ import java.util.regex.Pattern;
 
 /** Normalizes Cast content IDs and derives a safe MIME hint for playback. */
 public final class MediaUrl {
+    public enum Handler {
+        HLS, DASH, VIDEO, AUDIO, WEB_PAGE, UNKNOWN
+    }
+
+    /** Classifies Cast media before selecting a playback handler. */
+    public static Handler handler(String url, String declaredMimeType) {
+        String inferred = inferFromUrl(url);
+        String mime = inferred.isEmpty() ? normalizeMime(declaredMimeType) : inferred;
+        String lowerUrl = url == null ? "" : url.trim().toLowerCase(Locale.US);
+        if (mime.equals("text/html") || mime.equals("application/xhtml+xml")
+                || lowerUrl.matches("(?s)^https?://.*/[^?#]*\\.(html?|xhtml)(?:[?#].*)?$")) {
+            return Handler.WEB_PAGE;
+        }
+        if (mime.equals("application/vnd.apple.mpegurl")
+                || mime.equals("application/x-mpegurl")
+                || mime.equals("audio/mpegurl")) return Handler.HLS;
+        if (mime.equals("application/dash+xml")) return Handler.DASH;
+        if (mime.startsWith("video/")) return Handler.VIDEO;
+        if (mime.startsWith("audio/")) return Handler.AUDIO;
+        return Handler.UNKNOWN;
+    }
+
+    public static String normalizeMime(String value) {
+        if (value == null) return "";
+        String normalized = value.trim().toLowerCase(Locale.US);
+        int parameters = normalized.indexOf(';');
+        if (parameters >= 0) normalized = normalized.substring(0, parameters).trim();
+        return normalized;
+    }
+
+    private MediaUrl() { }
     private static final Pattern ALTERNATIVE_SEPARATOR = Pattern.compile(
             "(?i)(?:\\s+or\\s+(?=https?://)|%20or%20(?=https?://)"
                     + "|\\s*\\|\\s*(?=https?://)|%7C(?=https?://)"
@@ -78,5 +109,4 @@ public final class MediaUrl {
         return "";
     }
 
-    private MediaUrl() { }
 }
