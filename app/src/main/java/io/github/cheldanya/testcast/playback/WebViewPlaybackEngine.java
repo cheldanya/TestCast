@@ -25,6 +25,9 @@ import io.github.cheldanya.testcast.runtime.ReceiverSettings;
 import org.json.JSONObject;
 
 import java.net.URI;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -239,7 +242,15 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
+        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap());
+    }
+
+    @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                               Map<String, String> requestHeaders) {
         String safe = validateHttpUrl(url);
+        this.requestHeaders = requestHeaders == null || requestHeaders.isEmpty()
+                ? Collections.emptyMap()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(requestHeaders));
         long generation = loadGeneration.incrementAndGet();
         requestedUrl = safe;
         this.autoplay = autoplay;
@@ -301,8 +312,11 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     private void loadIntoView(WebView target, String url, long generation) {
         if (target != webView || generation != loadGeneration.get()) return;
-        Log.i(TAG, "Loading browser-backed Cast page: " + safeUrl(url));
-        target.loadUrl(url);
+        Log.i(TAG, "Loading browser-backed Cast page: " + safeUrl(url)
+                + " customHeaderNames=" + requestHeaders.keySet());
+        Map<String, String> headers = requestHeaders;
+        if (headers.isEmpty()) target.loadUrl(url);
+        else target.loadUrl(url, headers);
     }
 
     @Override public void play() {
@@ -319,6 +333,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     @Override public void stop() {
         loadGeneration.incrementAndGet();
         requestedUrl = "";
+        requestHeaders = Collections.emptyMap();
         pageLoaded = false;
         pageStartedAtMs = 0L;
         pendingStartMs = 0L;
