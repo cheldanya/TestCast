@@ -108,6 +108,31 @@ public final class MediaUrlTest {
     }
 
     @Test
+    public void extractsPlayableUrlFromJsonContentDescriptor() {
+        String descriptor = "{\"content\":{\"streamUrl\":\"https://cdn.example/master.m3u8\"}}";
+        assertEquals("https://cdn.example/master.m3u8", MediaUrl.extractHttpUrl(descriptor));
+    }
+
+    @Test
+    public void detectsYouTubeUrlNestedInJsonContentDescriptor() {
+        String descriptor = "{\"data\":{\"url\":\"https://www.youtube.com/watch?v=abc\"}}";
+        assertTrue(MediaUrl.containsYouTubePage(descriptor));
+    }
+
+    @Test
+    public void ignoresNonJsonAndNonHttpContentIds() {
+        assertEquals("", MediaUrl.extractHttpUrl("opaque-cast-content-id"));
+        assertFalse(MediaUrl.containsYouTubePage("opaque-cast-content-id"));
+    }
+
+    @Test
+    public void recognizesJsonMimeWrappers() {
+        assertTrue(MediaUrl.isJsonMime("application/json; charset=utf-8"));
+        assertTrue(MediaUrl.isJsonMime("application/vnd.example+json"));
+        assertFalse(MediaUrl.isJsonMime("video/mp4"));
+    }
+
+    @Test
     public void preservesReliableDeclaredMimeWhenUrlHasNoExtension() {
         assertEquals("video/mp4", MediaUrl.playbackMimeType(
                 "http://192.168.0.117:8010", "video/mp4; codecs=avc1"));

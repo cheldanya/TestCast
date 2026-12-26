@@ -507,6 +507,13 @@ public final class MainActivity extends Activity {
         picker.putExtra(Intent.EXTRA_MIME_TYPES,
                 new String[]{"application/json", "text/json", "application/octet-stream"});
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            // SAF's initial URI is a document URI, not a filesystem path.
+            // "primary:Download" opens the user's Downloads directory in DocumentsUI.
+            picker.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents", "primary:Download"));
+        }
         try {
             startActivityForResult(picker, REQUEST_CAST_JSON);
             return;
@@ -522,6 +529,11 @@ public final class MainActivity extends Activity {
         fallback.putExtra(Intent.EXTRA_MIME_TYPES,
                 new String[]{"application/json", "text/json", "application/octet-stream"});
         fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            fallback.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUri(
+                            "com.android.externalstorage.documents", "primary:Download"));
+        }
         try {
             startActivityForResult(fallback, REQUEST_CAST_JSON);
         } catch (RuntimeException fallbackError) {

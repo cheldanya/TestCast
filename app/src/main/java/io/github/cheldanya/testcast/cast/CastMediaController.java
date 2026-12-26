@@ -15,7 +15,7 @@ import java.util.List;
  */
 public final class CastMediaController implements PlaybackEngine.Listener {
     public static final String MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media";
-    private static final long BUFFERING_TIMEOUT_MS = 30_000L;
+    private static final long BUFFERING_TIMEOUT_MS = 20_000L;
 
     public interface Clock {
         long nowMs();
@@ -134,34 +134,25 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
-    private static String resolvePlayableUrl(JSONObject media) {
-        // Cast senders may supply an opaque contentId plus a separate playable contentUrl.
-        // Prefer contentUrl when it is an absolute HTTP(S) URL, then fall back to URL-valued
-        // contentId and entity for older senders.
+    static String resolvePlayableUrl(JSONObject media) {
+        if (media == null) return "";
         String[] candidates = {
                 media.optString("contentUrl", "").trim(),
                 media.optString("contentId", "").trim(),
                 media.optString("entity", "").trim()
         };
         for (String candidate : candidates) {
-            String url = MediaUrl.first(candidate);
-            if (url == null) continue;
-            String normalized = url.trim().toLowerCase(java.util.Locale.US);
-            if (normalized.startsWith("https://") || normalized.startsWith("http://")) {
-                return url.trim();
-            }
+            String url = MediaUrl.extractHttpUrl(candidate);
+            if (!url.isEmpty()) return url;
         }
         return "";
     }
 
-    private static boolean containsYouTubePage(JSONObject media) {
+    static boolean containsYouTubePage(JSONObject media) {
         if (media == null) return false;
         String[] fields = {"contentUrl", "contentId", "entity"};
         for (String field : fields) {
-            String candidate = media.optString(field, "").trim();
-            for (String url : MediaUrl.all(candidate)) {
-                if (MediaUrl.isYouTubePage(url)) return true;
-            }
+            if (MediaUrl.containsYouTubePage(media.optString(field, ""))) return true;
         }
         return false;
     }
@@ -201,7 +192,11 @@ public final class CastMediaController implements PlaybackEngine.Listener {
 
         try {
             player.setPlaybackRate(1.0f);
-            player.load(contentId, media.optString("contentType", ""), pendingStartMs, autoplay);
+            String declaredMime = media.optString("contentType", "");
+            // Some senders wrap the real URL in a JSON contentId and label the
+            // wrapper application/json. Never pass that wrapper MIME to a media decoder.
+            if (MediaUrl.isJsonMime(declaredMime)) declaredMime = "";
+            player.load(contentId, declaredMime, pendingStartMs, autoplay);
             output.add(Outbound.to(senderId, status(requestId, true)));
             output.add(Outbound.broadcast(senderId, status(0, true)));
         } catch (RuntimeException failure) {

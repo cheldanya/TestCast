@@ -39,8 +39,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class WebViewPlaybackEngine implements PlaybackEngine {
     private static final String TAG = "TestCast/WebView";
-    private static final long PAGE_LOAD_TIMEOUT_MS = 60_000L;
-    private static final long PLAYBACK_STALL_TIMEOUT_MS = 45_000L;
+    private static final long PAGE_LOAD_TIMEOUT_MS = 20_000L;
+    private static final long PLAYBACK_STALL_TIMEOUT_MS = 20_000L;
     private static final String MEDIA_STATE_SCRIPT =
             "(function(){var found=[];function scan(d,n){if(!d||n>4)return;"
             + "try{var e=d.querySelectorAll('video,audio');for(var i=0;i<e.length;i++)found.push(e[i]);"

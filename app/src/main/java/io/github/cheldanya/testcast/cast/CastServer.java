@@ -100,32 +100,8 @@ public final class CastServer {
     }
 
     private static boolean hasPlayableMediaUrl(JSONObject media) {
-        if (media == null) return false;
-        String[] youtubeCandidates = {
-                media.optString("contentUrl", ""),
-                media.optString("contentId", ""),
-                media.optString("entity", "")
-        };
-        for (String candidate : youtubeCandidates) {
-            for (String url : MediaUrl.all(candidate)) {
-                if (MediaUrl.isYouTubePage(url)) return false;
-            }
-        }
-        String[] candidates = {
-                media.optString("contentUrl", ""),
-                media.optString("contentId", ""),
-                media.optString("entity", "")
-        };
-        for (String candidate : candidates) {
-            String url = MediaUrl.first(candidate);
-            if (url == null) continue;
-            String value = url.trim();
-            if (value.regionMatches(true, 0, "https://", 0, 8)
-                    || value.regionMatches(true, 0, "http://", 0, 7)) {
-                return true;
-            }
-        }
-        return false;
+        return !CastMediaController.resolvePlayableUrl(media).isEmpty()
+                && !CastMediaController.containsYouTubePage(media);
     }
 
     private void requestPlaybackSurface() {
@@ -479,7 +455,9 @@ public final class CastServer {
             if ("LOAD".equals(commandType)) {
                 JSONObject media = request.optJSONObject("media");
                 String contentId = media == null ? "" : media.optString("contentId", "");
-                Log.i(TAG, "LOAD content=" + describeMediaUrl(contentId)
+                String resolvedUrl = CastMediaController.resolvePlayableUrl(media);
+                Log.i(TAG, "LOAD contentId=" + describeMediaUrl(contentId)
+                        + " resolved=" + describeMediaUrl(resolvedUrl)
                         + " mime=" + (media == null ? "" : media.optString("contentType", "")));
             }
             if (HEARTBEAT.equals(namespace)) {

@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.7.5)
+## Current implementation (0.7.6)
 
 | Component | Current implementation |
 |---|---|
@@ -21,6 +21,13 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.7.6
+
+- Set a strict 20-second deadline for Cast/Media3 buffering, browser page loading and browser playback stalls. A stalled attempt now fails and closes instead of leaving the receiver in an indefinite loading state.
+- Start the Cast JSON SAF picker in the primary Downloads folder when the Android document provider supports an initial URI.
+- Resolve HTTP(S) media URLs nested inside common JSON contentId descriptors; reject nested YouTube page URLs for Cast/DIAL separation and ignore the wrapper's `application/json` MIME when selecting a media decoder.
+- Add regression tests for JSON-wrapped media URLs, YouTube URLs nested in descriptors and the 20-second buffering deadline.
 
 ## 0.7.5
 

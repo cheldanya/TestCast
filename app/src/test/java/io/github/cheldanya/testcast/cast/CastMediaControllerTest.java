@@ -33,6 +33,57 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void loadExtractsUrlFromJsonContentIdAndIgnoresWrapperMime() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject descriptor = new JSONObject().put("streamUrl",
+                "https://cdn.example/master.m3u8");
+        JSONObject media = new JSONObject().put("contentId", descriptor.toString())
+                .put("contentType", "application/json");
+        String payload = new JSONObject().put("type", "LOAD").put("requestId", 71)
+                .put("media", media).toString();
+
+        controller.handle("sender-json", payload);
+
+        assertEquals("https://cdn.example/master.m3u8", player.loadedUrl);
+        assertEquals("application/x-mpegURL", player.loadedMimeType);
+    }
+
+    @Test
+    public void youtubeUrlNestedInJsonContentIdIsReservedForDial() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject descriptor = new JSONObject().put("data",
+                new JSONObject().put("url", "https://www.youtube.com/watch?v=abc"));
+        JSONObject media = new JSONObject().put("contentId", descriptor.toString())
+                .put("contentType", "application/json");
+        String payload = new JSONObject().put("type", "LOAD").put("requestId", 72)
+                .put("media", media).toString();
+
+        List<CastMediaController.Outbound> result = controller.handle("sender-json", payload);
+
+        assertEquals("LOAD_FAILED", new JSONObject(result.get(0).payload).getString("type"));
+        assertNull(player.loadedUrl);
+    }
+
+    @Test
+    public void bufferingLoadFailsAtTwentySecondsNotBefore() throws Exception {
+        FakePlayback player = new FakePlayback();
+        long[] now = {1_000L};
+        CastMediaController controller = new CastMediaController(player, true, () -> now[0]);
+        controller.handle("sender-timeout", loadRequest());
+
+        now[0] = 20_999L;
+        assertTrue(controller.tick().isEmpty());
+
+        now[0] = 21_000L;
+        List<CastMediaController.Outbound> result = controller.tick();
+        assertFalse(result.isEmpty());
+        assertEquals("LOAD_FAILED", new JSONObject(result.get(0).payload).getString("type"));
+        assertFalse(controller.isActive());
+    }
+
+    @Test
     public void youtubePageLoadIsRejectedByCastAndReservedForDial() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
@@ -289,6 +340,7 @@ public class CastMediaControllerTest {
 
     private static final class FakePlayback implements PlaybackEngine {
         String loadedUrl;
+        String loadedMimeType;
         long startPositionMs;
         long seekPositionMs;
         long durationMs = 90_000L;
@@ -300,7 +352,7 @@ public class CastMediaControllerTest {
 
         @Override public void setListener(Listener listener) { this.listener = listener; }
         @Override public void load(String url, String mimeType, long start, boolean autoplay) {
-            loadedUrl = url; startPositionMs = start; playing = autoplay;
+            loadedUrl = url; loadedMimeType = mimeType; startPositionMs = start; playing = autoplay;
         }
         @Override public void play() { playing = true; }
         @Override public void pause() { playing = false; }

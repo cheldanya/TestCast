@@ -2,8 +2,14 @@ package io.github.cheldanya.testcast.cast;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import java.util.regex.Pattern;
 
 /** Normalizes Cast content IDs and derives a safe MIME hint for playback. */
@@ -66,6 +72,94 @@ public final class MediaUrl {
         int parameters = normalized.indexOf(';');
         if (parameters >= 0) normalized = normalized.substring(0, parameters).trim();
         return normalized;
+    }
+
+
+    private static final String[] JSON_URL_KEYS = {
+            "url", "contentUrl", "content_url", "contentId", "content_id",
+            "streamUrl", "stream_url", "videoUrl", "video_url", "mediaUrl", "media_url",
+            "playbackUrl", "playback_url", "manifestUrl", "manifest_url",
+            "hls", "dash", "file", "uri", "src", "source",
+            "content", "media", "video", "stream", "result", "response", "payload", "data"
+    };
+
+    /** Extracts HTTP(S) media URLs from either a normal Cast field or a JSON descriptor. */
+    public static String extractHttpUrl(String value) {
+        List<String> urls = extractHttpUrls(value);
+        return urls.isEmpty() ? "" : urls.get(0);
+    }
+
+    /** Returns all bounded, known media URL fields in a serialized JSON descriptor. */
+    public static List<String> extractHttpUrls(String value) {
+        Set<String> urls = new LinkedHashSet<>();
+        collectHttpUrls(value, 0, urls);
+        return new ArrayList<>(urls);
+    }
+
+    public static boolean containsYouTubePage(String value) {
+        for (String url : extractHttpUrls(value)) {
+            if (isYouTubePage(url)) return true;
+        }
+        return false;
+    }
+
+    public static boolean isJsonMime(String value) {
+        String mime = normalizeMime(value);
+        return "application/json".equals(mime) || "text/json".equals(mime)
+                || mime.endsWith("+json");
+    }
+
+    private static void collectHttpUrls(String value, int depth, Set<String> urls) {
+        if (value == null || value.trim().isEmpty() || depth > 5
+                || value.length() > 65_536) return;
+        String candidate = value.trim();
+        if (candidate.startsWith("{") || candidate.startsWith("[")) {
+            try {
+                if (candidate.startsWith("{")) {
+                    JSONObject object = new JSONObject(candidate);
+                    for (String key : JSON_URL_KEYS) {
+                        collectJsonValue(object.opt(key), depth + 1, urls);
+                    }
+                } else {
+                    JSONArray array = new JSONArray(candidate);
+                    for (int i = 0; i < array.length(); i++) {
+                        collectJsonValue(array.opt(i), depth + 1, urls);
+                    }
+                }
+            } catch (JSONException ignored) {
+                // A malformed descriptor is not a playable URL; the caller will reject it.
+            }
+            return;
+        }
+        for (String part : all(candidate)) {
+            try {
+                URI uri = URI.create(part.trim());
+                String scheme = uri.getScheme();
+                if (uri.getHost() != null && scheme != null
+                        && ("http".equalsIgnoreCase(scheme)
+                        || "https".equalsIgnoreCase(scheme))) {
+                    urls.add(part.trim());
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore non-URL content IDs and continue with alternative candidates.
+            }
+        }
+    }
+
+    private static void collectJsonValue(Object value, int depth, Set<String> urls) {
+        if (value instanceof String) {
+            collectHttpUrls((String) value, depth, urls);
+        } else if (value instanceof JSONObject) {
+            JSONObject object = (JSONObject) value;
+            for (String key : JSON_URL_KEYS) {
+                collectJsonValue(object.opt(key), depth + 1, urls);
+            }
+        } else if (value instanceof JSONArray) {
+            JSONArray array = (JSONArray) value;
+            for (int i = 0; i < array.length(); i++) {
+                collectJsonValue(array.opt(i), depth + 1, urls);
+            }
+        }
     }
 
     private MediaUrl() { }
