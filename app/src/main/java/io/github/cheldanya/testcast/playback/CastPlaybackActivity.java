@@ -1,6 +1,5 @@
 package io.github.cheldanya.testcast.playback;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
@@ -22,6 +21,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import androidx.activity.ComponentActivity;
+import androidx.activity.OnBackPressedCallback;
+
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.TrackSelectionOverride;
@@ -33,7 +35,7 @@ import androidx.media3.ui.PlayerView;
 import io.github.cheldanya.testcast.runtime.ReceiverService;
 
 /** Full-screen Cast playback surface; the foreground service owns the player. */
-public final class CastPlaybackActivity extends Activity {
+public final class CastPlaybackActivity extends ComponentActivity {
     private static volatile CastPlaybackActivity current;
     private PlayerView playerView;
     private ReceiverService receiverService;
@@ -126,6 +128,11 @@ public final class CastPlaybackActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                closePlaybackTask();
+            }
+        });
         current = this;
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
@@ -211,11 +218,6 @@ public final class CastPlaybackActivity extends Activity {
         });
     }
 
-
-    @Override
-    public void onBackPressed() {
-        closePlaybackTask();
-    }
 
     private static final class QualityChoice {
         final Tracks.Group group;
