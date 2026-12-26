@@ -60,12 +60,22 @@ public final class WebMediaResolverTest {
     @Test
     public void resolvesTwitterPlayerStreamUsingItsDeclaredMimeType() {
         String html = "<html><head>"
-                + "<meta name='twitter:player:stream:content_type' content='video/mp4'>"
                 + "<meta name='twitter:player:stream' content='https://cdn.example/v?id=5'>"
+                + "<meta name='twitter:player:stream:content_type' content='video/mp4'>"
                 + "</head></html>";
         WebMediaResolver.Result result = WebMediaResolver.findStaticMedia(html,
                 URI.create("https://site.example/watch"));
         assertEquals("https://cdn.example/v?id=5", result.url);
+        assertEquals("video/mp4", result.mimeType);
+    }
+
+    @Test
+    public void extensionlessOpenGraphVideoUsesTypeDeclaredLater() {
+        String html = "<meta property='og:video' content='/watch?id=8'>"
+                + "<meta property='og:video:type' content='video/mp4'>";
+        WebMediaResolver.Result result = WebMediaResolver.findStaticMedia(html,
+                URI.create("https://site.example/page"));
+        assertEquals("https://site.example/watch?id=8", result.url);
         assertEquals("video/mp4", result.mimeType);
     }
 
