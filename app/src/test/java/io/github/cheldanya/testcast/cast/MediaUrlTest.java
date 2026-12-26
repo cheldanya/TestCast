@@ -61,6 +61,13 @@ public final class MediaUrlTest {
     }
 
     @Test
+    public void recognizesUppercaseM3u8PathsWithQueryTokens() {
+        String url = "https://cdn.example/Live/MASTER.M3U8?token=abc%2F123";
+        assertEquals("application/vnd.apple.mpegurl", MediaUrl.playbackMimeType(url, ""));
+        assertEquals(MediaUrl.Handler.HLS, MediaUrl.handler(url, "text/plain"));
+    }
+
+    @Test
     public void normalizesCommonHlsMimeAliasesToCanonicalPlaylistType() {
         assertTrue(MediaUrl.isHlsMime("application/vnd.apple.mpegurl"));
         assertTrue(MediaUrl.isHlsMime("application/x-mpegurl; charset=utf-8"));
