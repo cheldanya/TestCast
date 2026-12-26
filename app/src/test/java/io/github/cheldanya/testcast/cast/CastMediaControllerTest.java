@@ -64,6 +64,20 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void activeMediaSessionRecordsItsOwningSender() {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        controller.handle("phone-a", loadRequest());
+
+        assertTrue(controller.isActiveSessionSender("phone-a"));
+        assertFalse(controller.isActiveSessionSender("phone-b"));
+        assertFalse(controller.isActiveSessionSender(""));
+
+        controller.handle("phone-a", "{\\"type\\":\\"STOP\\",\\"requestId\\":11}");
+        assertFalse(controller.isActiveSessionSender("phone-a"));
+    }
+
+    @Test
     public void disconnectingTheSenderThatStartedPlaybackStopsTheSession() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
