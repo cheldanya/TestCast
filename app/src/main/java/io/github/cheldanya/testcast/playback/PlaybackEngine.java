@@ -30,6 +30,12 @@ public interface PlaybackEngine {
                       Map<String, String> requestHeaders) {
         load(url, mimeType, startPositionMs, autoplay);
     }
+    /** Optional source-page fallback and origin for sender cookies. */
+    default void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                      Map<String, String> requestHeaders, String fallbackPageUrl,
+                      String cookieScopeUrl) {
+        load(url, mimeType, startPositionMs, autoplay, requestHeaders);
+    }
     void play();
     void pause();
     void stop();

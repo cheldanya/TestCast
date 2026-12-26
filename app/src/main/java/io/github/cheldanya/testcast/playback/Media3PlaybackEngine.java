@@ -3,7 +3,6 @@ package io.github.cheldanya.testcast.playback;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Handler;
-import android.os.Build;
 import android.os.Looper;
 import android.util.Log;
 
@@ -63,7 +62,6 @@ import java.util.concurrent.atomic.AtomicLong;
 @UnstableApi
 public final class Media3PlaybackEngine implements PlaybackEngine {
     private static final String TAG = "TestCast/Media3";
-    private static final String PLAYBACK_USER_AGENT = buildCastUserAgent();
     public interface HtmlFallbackListener {
         void onHtmlPageRequired(String url, long startPositionMs, boolean autoplay);
     }
@@ -71,6 +69,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     private volatile HtmlFallbackListener htmlFallbackListener;
     private final ExoPlayer player;
     private final Handler playerHandler;
+    private final String playbackUserAgent;
     private final OkHttpClient httpClient;
     private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "TestCast-WebMedia-Resolver");
@@ -104,6 +103,10 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         playerHandler = new Handler(Looper.getMainLooper());
 
         Context appContext = context.getApplicationContext();
+        playbackUserAgent = CastUserAgent.forContext(appContext);
+        Log.i(TAG, "Cast HTTP User-Agent Chromium="
+                + CastUserAgent.chromiumVersion(playbackUserAgent)
+                + " CrKey=1.56.500000 DeviceType=Chromecast");
         ReceiverSettings receiverSettings = new ReceiverSettings(appContext);
         ProxySelector proxySelector = new ProxySelector() {
             @Override
@@ -165,7 +168,9 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                     for (Map.Entry<String, String> header : playbackHeaders.entrySet()) {
                         String name = header.getKey();
                         boolean sensitive = "Cookie".equalsIgnoreCase(name)
-                                || "Authorization".equalsIgnoreCase(name);
+                                || "Authorization".equalsIgnoreCase(name)
+                                || "Origin".equalsIgnoreCase(name)
+                                || "Referer".equalsIgnoreCase(name);
                         if (!sensitive || sameOriginHost) {
                             requestBuilder.header(name, header.getValue());
                         }
@@ -174,7 +179,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 })
                 .build();
         OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(httpClient)
-                .setUserAgent(PLAYBACK_USER_AGENT);
+                .setUserAgent(playbackUserAgent);
         DefaultDataSource.Factory dataSourceFactory =
                 new DefaultDataSource.Factory(appContext, httpFactory);
         DefaultRenderersFactory renderersFactory = new DefaultRenderersFactory(appContext)
@@ -331,7 +336,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                                         .callTimeout(10, TimeUnit.SECONDS)
                                         .readTimeout(8, TimeUnit.SECONDS)
                                         .build(),
-                                requestedUrl, PLAYBACK_USER_AGENT);
+                                requestedUrl, playbackUserAgent);
                         if (generation != loadGeneration.get()) return;
                         Log.i(TAG, "Resolved web/unknown Cast content to "
                                 + MediaUrl.handler(resolved.url, resolved.mimeType)
@@ -473,7 +478,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     @Override
     public void setMuted(boolean muted) {
         this.muted = muted;
-        runOnPlayerThread(() -> { applyVolume(); return null; });
+        postOnPlayerThread(this::applyVolume);
     }
 
     @Override
@@ -538,16 +543,6 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     }
 
 
-    private static String buildCastUserAgent() {
-        String model = Build.MODEL == null ? "AndroidTV"
-                : Build.MODEL.replaceAll("[^A-Za-z0-9._-]", "");
-        String build = Build.ID == null ? "AndroidTV"
-                : Build.ID.replaceAll("[^A-Za-z0-9._-]", "");
-        String androidVersion = Build.VERSION.RELEASE == null ? "14" : Build.VERSION.RELEASE;
-        return "Mozilla/5.0 (Linux; Android " + androidVersion + "; " + model
-                + " Build/" + build + ") AppleWebKit/537.36 (KHTML, like Gecko) "
-                + "Chrome/131.0.0.0 Safari/537.36 CrKey/1.56.500000 DeviceType/Chromecast";
-    }
 
     private static String sanitizeDiagnosticText(String value) {
         if (value == null) return "";

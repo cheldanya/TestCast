@@ -27,6 +27,8 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     private volatile Map<String, String> requestHeaders = Collections.emptyMap();
     private volatile String lastRequestedUrl = "";
     private volatile String lastMimeType = "";
+    private volatile String fallbackPageUrl = "";
+    private volatile String cookieScopeUrl = "";
     private volatile long lastStartPositionMs;
     private volatile boolean lastAutoplay = true;
     private volatile boolean browserFallbackAttempted;
@@ -88,8 +90,11 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
 
     private void loadBrowserFallback(String url, long startPositionMs, boolean autoplay) {
         if (active != media3) return;
+        String page = isHttpUrl(fallbackPageUrl) ? fallbackPageUrl : url;
+        String cookieScope = isHttpUrl(cookieScopeUrl) ? cookieScopeUrl : url;
         activate(browser);
-        browser.load(url, "text/html", startPositionMs, autoplay, requestHeaders);
+        browser.load(page, "text/html", startPositionMs, autoplay,
+                requestHeaders, "", cookieScope);
     }
 
     @Override public void setListener(Listener listener) {
@@ -105,27 +110,45 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
-        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap());
+        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap(), "", url);
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
                                Map<String, String> requestHeaders) {
+        load(url, mimeType, startPositionMs, autoplay, requestHeaders, "", url);
+    }
+
+    @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                               Map<String, String> requestHeaders, String fallbackPageUrl,
+                               String cookieScopeUrl) {
         this.requestHeaders = requestHeaders == null || requestHeaders.isEmpty()
-                ? Collections.emptyMap() : requestHeaders;
+                ? Collections.emptyMap() : Collections.unmodifiableMap(requestHeaders);
         lastRequestedUrl = url == null ? "" : url;
         lastMimeType = mimeType == null ? "" : mimeType;
+        this.fallbackPageUrl = isHttpUrl(fallbackPageUrl) ? fallbackPageUrl : "";
+        this.cookieScopeUrl = isHttpUrl(cookieScopeUrl) ? cookieScopeUrl : lastRequestedUrl;
         lastStartPositionMs = Math.max(0L, startPositionMs);
         lastAutoplay = autoplay;
         browserFallbackAttempted = false;
         PlaybackEngine target = MediaUrl.handler(url, mimeType) == MediaUrl.Handler.WEB_PAGE
                 ? browser : media3;
         activate(target);
-        target.load(url, mimeType, startPositionMs, autoplay, this.requestHeaders);
+        if (target == browser) {
+            browser.load(url, mimeType, startPositionMs, autoplay,
+                    this.requestHeaders, "", this.cookieScopeUrl);
+        } else {
+            media3.load(url, mimeType, startPositionMs, autoplay, this.requestHeaders);
+        }
     }
 
     @Override public void play() { active.play(); }
     @Override public void pause() { active.pause(); }
-    @Override public void stop() { active.stop(); }
+    @Override public void stop() {
+        active.stop();
+        fallbackPageUrl = "";
+        cookieScopeUrl = "";
+        requestHeaders = Collections.emptyMap();
+    }
     @Override public void seekTo(long positionMs) { active.seekTo(positionMs); }
 
     @Override public void setVolume(float volume) {

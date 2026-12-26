@@ -73,6 +73,8 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     private volatile boolean playing;
     private volatile String requestedUrl = "";
     private volatile Map<String, String> requestHeaders = Collections.emptyMap();
+    private volatile String cookieScopeUrl = "";
+    private final String defaultUserAgent;
     private volatile boolean autoplay;
     private volatile long pendingStartMs;
     private volatile boolean pageLoaded;
@@ -109,6 +111,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     public WebViewPlaybackEngine(Context context) {
         this.appContext = context.getApplicationContext();
+        this.defaultUserAgent = CastUserAgent.forContext(this.appContext);
     }
 
     /** Attaches the Activity-owned WebView; the page itself receives no native bridge. */
@@ -140,6 +143,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     private void configure(WebView view, WebChromeClient chromeClient) {
         WebSettings settings = view.getSettings();
+        settings.setUserAgentString(defaultUserAgent);
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
@@ -243,12 +247,20 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
-        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap());
+        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap(), "", url);
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
                                Map<String, String> requestHeaders) {
+        load(url, mimeType, startPositionMs, autoplay, requestHeaders, "", url);
+    }
+
+    @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                               Map<String, String> requestHeaders, String fallbackPageUrl,
+                               String cookieScopeUrl) {
         String safe = validateHttpUrl(url);
+        String safeCookieScope = validateOptionalHttpUrl(cookieScopeUrl);
+        this.cookieScopeUrl = safeCookieScope.isEmpty() ? safe : safeCookieScope;
         this.requestHeaders = requestHeaders == null || requestHeaders.isEmpty()
                 ? Collections.emptyMap()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(requestHeaders));
@@ -313,11 +325,72 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     private void loadIntoView(WebView target, String url, long generation) {
         if (target != webView || generation != loadGeneration.get()) return;
-        Log.i(TAG, "Loading browser-backed Cast page: " + safeUrl(url)
-                + " customHeaderNames=" + requestHeaders.keySet());
         Map<String, String> headers = requestHeaders;
-        if (headers.isEmpty()) target.loadUrl(url);
+        String suppliedUserAgent = headers.get("User-Agent");
+        target.getSettings().setUserAgentString(
+                suppliedUserAgent == null || suppliedUserAgent.trim().isEmpty()
+                        ? defaultUserAgent : suppliedUserAgent.trim());
+        LinkedHashMap<String, String> navigationHeaders = new LinkedHashMap<>(headers);
+        navigationHeaders.remove("User-Agent");
+        navigationHeaders.remove("Cookie");
+        if (!sameHttpHost(url, cookieScopeUrl)) navigationHeaders.remove("Authorization");
+        String cookieHeader = headers.get("Cookie");
+        java.util.List<String> cookies = CookieHeaderParser.toSetCookieHeaders(
+                cookieHeader, cookieScopeUrl.toLowerCase(java.util.Locale.US).startsWith("https://"));
+        Log.i(TAG, "Loading browser-backed Cast page: " + safeUrl(url)
+                + " chromium=" + CastUserAgent.chromiumVersion(target.getSettings().getUserAgentString())
+                + " senderUserAgent=" + (suppliedUserAgent != null)
+                + " cookieScope=" + safeHost(cookieScopeUrl)
+                + " cookieCount=" + cookies.size()
+                + " customHeaderNames=" + navigationHeaders.keySet());
+        if (cookies.isEmpty() || cookieScopeUrl.isEmpty()) {
+            loadUrlWithHeaders(target, url, navigationHeaders);
+            return;
+        }
+        applyCookieThenLoad(target, url, generation, navigationHeaders, cookies, 0);
+    }
+
+    private void applyCookieThenLoad(WebView target, String url, long generation,
+                                     Map<String, String> navigationHeaders,
+                                     java.util.List<String> cookies, int index) {
+        if (target != webView || generation != loadGeneration.get()) return;
+        if (index >= cookies.size()) {
+            CookieManager.getInstance().flush();
+            loadUrlWithHeaders(target, url, navigationHeaders);
+            return;
+        }
+        CookieManager.getInstance().setCookie(cookieScopeUrl, cookies.get(index), accepted -> {
+            if (generation != loadGeneration.get() || target != webView) return;
+            if (!Boolean.TRUE.equals(accepted)) {
+                Log.w(TAG, "WebView rejected a sender cookie for " + safeHost(cookieScopeUrl));
+            }
+            applyCookieThenLoad(target, url, generation, navigationHeaders, cookies, index + 1);
+        });
+    }
+
+    private static void loadUrlWithHeaders(WebView target, String url, Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) target.loadUrl(url);
         else target.loadUrl(url, headers);
+    }
+
+    private static String safeHost(String value) {
+        try {
+            URI uri = URI.create(value == null ? "" : value);
+            return uri.getHost() == null ? "<none>" : uri.getHost();
+        } catch (RuntimeException ignored) {
+            return "<invalid>";
+        }
+    }
+
+    private static boolean sameHttpHost(String first, String second) {
+        try {
+            URI a = URI.create(first);
+            URI b = URI.create(second);
+            return a.getHost() != null && b.getHost() != null
+                    && a.getHost().equalsIgnoreCase(b.getHost());
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     @Override public void play() {
@@ -335,6 +408,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         loadGeneration.incrementAndGet();
         requestedUrl = "";
         requestHeaders = Collections.emptyMap();
+        cookieScopeUrl = "";
         pageLoaded = false;
         pageStartedAtMs = 0L;
         pendingStartMs = 0L;
@@ -529,6 +603,17 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         WebView view = webView;
         if (view != null) detach(view);
         callbacks.shutdownNow();
+    }
+
+    private static String validateOptionalHttpUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return "";
+        try {
+            URI uri = URI.create(value.trim());
+            if (uri.getHost() == null || !isHttpScheme(uri.getScheme())) return "";
+            return uri.toString();
+        } catch (RuntimeException ignored) {
+            return "";
+        }
     }
 
     private static String validateHttpUrl(String value) {
