@@ -79,6 +79,43 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void loadAcceptsWvcHeaderNameValueArrayAndSourcePageFallback() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject media = new JSONObject()
+                .put("contentId", "https://cdn.example/video.mp4")
+                .put("contentType", "video/mp4")
+                .put("customData", new JSONObject()
+                        .put("pageUrl", "https://www.example.org/watch/123")
+                        .put("headers", new JSONArray()
+                                .put("Referer").put("https://www.example.org/watch/123")
+                                .put("Cookie").put("session=abc; token=xyz")
+                                .put("User-Agent").put("Mozilla/5.0 Sender")));
+        String request = new JSONObject().put("type", "LOAD")
+                .put("requestId", 74).put("media", media).toString();
+        controller.handle("sender-wvc", request);
+        assertEquals("https://www.example.org/watch/123", player.fallbackPageUrl);
+        assertEquals("https://cdn.example/video.mp4", player.cookieScopeUrl);
+        assertEquals("https://www.example.org/watch/123", player.loadedHeaders.get("Referer"));
+        assertEquals("session=abc; token=xyz", player.loadedHeaders.get("Cookie"));
+        assertEquals("Mozilla/5.0 Sender", player.loadedHeaders.get("User-Agent"));
+    }
+
+    @Test
+    public void htmlContentIdIsPassedToPlaybackAsAFullPage() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject media = new JSONObject()
+                .put("contentId", "https://example.org/watch")
+                .put("contentType", "text/html");
+        String request = new JSONObject().put("type", "LOAD")
+                .put("requestId", 75).put("media", media).toString();
+        controller.handle("sender-page", request);
+        assertEquals("https://example.org/watch", player.loadedUrl);
+        assertEquals("text/html", player.loadedMimeType);
+    }
+
+    @Test
     public void youtubeUrlNestedInJsonContentIdIsReservedForDial() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
@@ -401,6 +438,8 @@ public class CastMediaControllerTest {
         boolean playing;
         Listener listener;
         Map<String, String> loadedHeaders = Collections.emptyMap();
+        String fallbackPageUrl = "";
+        String cookieScopeUrl = "";
 
         @Override public void setListener(Listener listener) { this.listener = listener; }
         @Override public void load(String url, String mimeType, long start, boolean autoplay) {
@@ -409,6 +448,13 @@ public class CastMediaControllerTest {
         @Override public void load(String url, String mimeType, long start, boolean autoplay,
                                    Map<String, String> headers) {
             loadedHeaders = new LinkedHashMap<>(headers);
+            load(url, mimeType, start, autoplay);
+        }
+        @Override public void load(String url, String mimeType, long start, boolean autoplay,
+                                   Map<String, String> headers, String pageUrl, String cookieUrl) {
+            loadedHeaders = new LinkedHashMap<>(headers);
+            fallbackPageUrl = pageUrl == null ? "" : pageUrl;
+            cookieScopeUrl = cookieUrl == null ? "" : cookieUrl;
             load(url, mimeType, start, autoplay);
         }
         @Override public void play() { playing = true; }

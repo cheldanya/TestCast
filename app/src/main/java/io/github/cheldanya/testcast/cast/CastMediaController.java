@@ -207,8 +207,10 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             // wrapper application/json. Never pass that wrapper MIME to a media decoder.
             if (MediaUrl.isJsonMime(declaredMime)) declaredMime = "";
             Map<String, String> requestHeaders = extractRequestHeaders(request, media);
+            String fallbackPageUrl = extractFallbackPageUrl(
+                    request, media, contentId, requestHeaders);
             player.load(contentId, MediaUrl.playbackMimeType(contentId, declaredMime),
-                    pendingStartMs, autoplay, requestHeaders);
+                    pendingStartMs, autoplay, requestHeaders, fallbackPageUrl, contentId);
             output.add(Outbound.to(senderId, status(requestId, true)));
             output.add(Outbound.broadcast(senderId, status(0, true)));
         } catch (RuntimeException failure) {
@@ -218,37 +220,126 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         }
     }
 
-    private static Map<String, String> extractRequestHeaders(JSONObject request, JSONObject media) {
+    static Map<String, String> extractRequestHeaders(JSONObject request, JSONObject media) {
         LinkedHashMap<String, String> result = new LinkedHashMap<>();
-        copyHeaderContainer(result, request == null ? null : request.optJSONObject("headers"));
-        copyNestedHeaderContainers(result, request == null ? null : request.optJSONObject("customData"));
-        copyHeaderContainer(result, media == null ? null : media.optJSONObject("headers"));
-        copyNestedHeaderContainers(result, media == null ? null : media.optJSONObject("customData"));
+        copyHeaderContainers(result, request, 0);
+        if (media != null) copyHeaderContainers(result, media, 0);
         return result.isEmpty() ? Collections.emptyMap()
                 : Collections.unmodifiableMap(result);
     }
 
-    private static void copyNestedHeaderContainers(Map<String, String> target, JSONObject source) {
-        if (source == null) return;
-        copyHeaderContainer(target, source.optJSONObject("headers"));
-        copyHeaderContainer(target, source.optJSONObject("requestHeaders"));
-        copyHeaderContainer(target, source.optJSONObject("httpHeaders"));
+    private static void copyHeaderContainers(Map<String, String> target, JSONObject source, int depth) {
+        if (source == null || depth > 3 || target.size() >= 16) return;
+        JSONArray names = source.names();
+        if (names == null) return;
+        for (int i = 0; i < names.length() && target.size() < 16; i++) {
+            String key = names.optString(i, "");
+            Object value = source.opt(key);
+            String normalized = key.toLowerCase(Locale.US);
+            if ("headers".equals(normalized) || "requestheaders".equals(normalized)
+                    || "httpheaders".equals(normalized)) {
+                if (value instanceof JSONObject) copyHeaderObject(target, (JSONObject) value);
+                else if (value instanceof JSONArray) copyHeaderArray(target, (JSONArray) value);
+            }
+            if (value instanceof JSONObject) copyHeaderContainers(target, (JSONObject) value, depth + 1);
+        }
     }
 
-    private static void copyHeaderContainer(Map<String, String> target, JSONObject source) {
+    private static void copyHeaderObject(Map<String, String> target, JSONObject source) {
         if (source == null || target.size() >= 16) return;
         JSONArray names = source.names();
         if (names == null) return;
         for (int i = 0; i < names.length() && target.size() < 16; i++) {
-            String name = names.optString(i, "").trim();
-            String canonical = canonicalRequestHeader(name);
-            Object rawValue = source.opt(name);
-            if (canonical.isEmpty() || !(rawValue instanceof String)) continue;
-            String value = ((String) rawValue).trim();
-            if (value.isEmpty() || value.length() > 8192
-                    || value.contains(String.valueOf((char) 13))
-                    || value.contains(String.valueOf((char) 10))) continue;
-            target.put(canonical, value);
+            String name = names.optString(i, "");
+            putHeader(target, name, source.opt(name));
+        }
+    }
+
+    /** Supports WVC's [name,value,name,value] form and arrays of {name,value}. */
+    private static void copyHeaderArray(Map<String, String> target, JSONArray source) {
+        if (source == null || target.size() >= 16) return;
+        if (source.length() > 0 && source.opt(0) instanceof JSONObject) {
+            for (int i = 0; i < source.length() && target.size() < 16; i++) {
+                JSONObject pair = source.optJSONObject(i);
+                if (pair == null) continue;
+                String name = pair.optString("name", pair.optString("key", ""));
+                Object value = pair.has("value") ? pair.opt("value") : pair.opt("headerValue");
+                putHeader(target, name, value);
+            }
+            return;
+        }
+        for (int i = 0; i + 1 < source.length() && target.size() < 16; i += 2) {
+            putHeader(target, source.optString(i, ""), source.opt(i + 1));
+        }
+    }
+
+    private static void putHeader(Map<String, String> target, String rawName, Object rawValue) {
+        if (target.size() >= 16 || rawName == null || !(rawValue instanceof String)) return;
+        String canonical = canonicalRequestHeader(rawName.trim());
+        String value = ((String) rawValue).trim();
+        if (canonical.isEmpty() || value.isEmpty() || value.length() > 8192
+                || value.contains(String.valueOf((char) 13))
+                || value.contains(String.valueOf((char) 10))) return;
+        target.put(canonical, value);
+    }
+
+    static String extractFallbackPageUrl(JSONObject request, JSONObject media,
+                                          String contentUrl, Map<String, String> headers) {
+        String page = findPageUrl(request, 0);
+        if (page.isEmpty()) page = findPageUrl(media, 0);
+        if (page.isEmpty() && headers != null) {
+            String referer = headers.get("Referer");
+            if (isHttpUrl(referer)) page = referer;
+        }
+        if (!isHttpUrl(page) || page.equalsIgnoreCase(contentUrl)) return "";
+        return page;
+    }
+
+    private static String findPageUrl(JSONObject source, int depth) {
+        if (source == null || depth > 5) return "";
+        String[] preferredKeys = {
+                "pageUrl", "page_url", "webPageUrl", "web_page_url",
+                "sourcePageUrl", "source_page_url", "originalPageUrl",
+                "original_page_url", "watchUrl", "websiteUrl", "sourceUrl",
+                "source_url", "originalUrl", "original_url", "referrer", "referer"
+        };
+        JSONArray names = source.names();
+        if (names == null) return "";
+        for (String key : preferredKeys) {
+            for (int i = 0; i < names.length(); i++) {
+                String actual = names.optString(i, "");
+                if (!actual.equalsIgnoreCase(key)) continue;
+                Object raw = source.opt(actual);
+                if (raw instanceof String && isHttpUrl((String) raw)) return ((String) raw).trim();
+            }
+        }
+        for (int i = 0; i < names.length(); i++) {
+            Object value = source.opt(names.optString(i, ""));
+            if (value instanceof JSONObject) {
+                String nested = findPageUrl((JSONObject) value, depth + 1);
+                if (!nested.isEmpty()) return nested;
+            }
+            if (value instanceof JSONArray) {
+                JSONArray array = (JSONArray) value;
+                for (int j = 0; j < array.length(); j++) {
+                    JSONObject nestedObject = array.optJSONObject(j);
+                    String nested = findPageUrl(nestedObject, depth + 1);
+                    if (!nested.isEmpty()) return nested;
+                }
+            }
+        }
+        return "";
+    }
+
+    static boolean isHttpUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(value.trim());
+            return uri.getHost() != null && uri.getScheme() != null
+                    && ("http".equalsIgnoreCase(uri.getScheme())
+                    || "https".equalsIgnoreCase(uri.getScheme()));
+        } catch (RuntimeException ignored) {
+            return false;
         }
     }
 

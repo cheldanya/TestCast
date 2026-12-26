@@ -22,7 +22,7 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 
 No other network protocol families or general media-browser roles are part of the project.
 
-## 0.9.0 prerelease
+## 0.9.0 prerelease (build 91)
 
 - Make Media3 commands asynchronous at the Cast boundary and expose cached playback state so STOP/CLOSE and playback callbacks cannot deadlock the session router while waiting for the UI/player looper.
 - Route Cast app messages addressed to either `sessionId` or `transportId`; advertise the same app route for compatibility with senders that use the session UUID as the destination.
@@ -30,7 +30,10 @@ No other network protocol families or general media-browser roles are part of th
 - Fall back to the WebView backend once when direct HTTP(S) media playback fails; cap stalled media reads so a broken stream does not hold the Cast session indefinitely.
 - Correct the VK Cast app ID `07A4434E`: it is no longer misclassified as YouTube/DIAL and is handled by the generic Cast receiver fallback.
 - Advertise the Connect SDK custom namespace used by clients such as Web Video Caster; diagnostics record only message types and JSON key names.
-- Forward a bounded allowlist of sender-provided HTTP headers from Cast media custom data to Media3 and WebView. Cookie and Authorization are restricted to the original host; header values are never written to logs.
+- Forward a bounded allowlist of sender-provided HTTP headers from Cast media custom data to Media3 and WebView. Parse Web Video Caster's documented string-pair header arrays as well as object maps; Cookie and Authorization remain host-scoped and header values are never written to logs.
+- Derive the default Cast-style HTTP and WebView User-Agent from the installed Android System WebView Chromium version instead of a stale hard-coded Chrome/131 token. A sender-provided User-Agent takes precedence for that session.
+- Support full-page browser playback when a Cast LOAD explicitly carries a page URL (for example `customData.pageUrl`) or a valid Referer. If direct media fails, the browser backend opens that page rather than trying to decode the same broken CDN URL. Sender cookies are installed in the WebView cookie jar for the original media host so page-loaded media elements can reuse them.
+- Full-page playback is a receiver-side WebView capability, not Chrome tab mirroring. When a sender transmits only a CDN media URL and no source-page URL or Referer, the original website cannot be reconstructed from the media URL alone.
 - Replace the canonical `drawable-nodpi/tv_banner.xml` artwork used by both application and Leanback activity metadata; this fixes the old banner remaining visible in the launcher.
 - Set Android version to 0.9.0 (`versionCode` 90). The Release variant keeps the main package ID `io.github.cheldanya.testcast`; Debug remains isolated as `io.github.cheldanya.testcast.preview`.
 - Add optional permanent release signing through GitHub Actions secrets. The private keystore must be backed up offline and must never be committed to the repository.
@@ -120,7 +123,7 @@ No other network protocol families or general media-browser roles are part of th
 
 This is an alpha receiver implementation, not a certified or universally compatible Cast device. It generates and persists its own local receiver certificate. Senders that require a Google-trusted Cast certificate chain may reject it during Device Authentication. DNS-SD visibility and successful TLS setup alone do not prove that YouTube, VK or Chrome casting will work.
 
-The current media path handles Cast media namespace LOAD, PLAY/PAUSE, STOP, SEEK, volume and playback-rate commands. It still needs end-to-end testing against multiple real senders and media URL types. YouTube DIAL opens the YouTube TV web experience inside the receiver WebView and is limited to the YouTube application. It needs a working Android System WebView/Chromium provider and internet access.
+The current media path handles Cast media namespace LOAD, PLAY/PAUSE, STOP, SEEK, volume and playback-rate commands. It still needs end-to-end testing against multiple real senders and media URL types. Full source-page playback requires the sender to transmit a page URL or Referer; an extracted media URL alone is insufficient to identify its parent page. Cookie transfer is host-scoped and depends on WebView's cookie policy, SameSite rules and the sender actually providing the cookie header. YouTube DIAL opens the YouTube TV web experience inside the receiver WebView and is limited to the YouTube application. It needs a working Android System WebView/Chromium provider and internet access.
 
 ## Build
 

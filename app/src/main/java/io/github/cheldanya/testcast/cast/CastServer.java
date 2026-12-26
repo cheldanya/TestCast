@@ -70,6 +70,20 @@ public final class CastServer {
     private volatile Thread acceptThread;
     private volatile ScheduledExecutorService statusTimer;
     private volatile ApplicationSession application;
+    private final Map<String, SenderMediaContext> senderMediaContexts = new ConcurrentHashMap<>();
+    private static final long SENDER_MEDIA_CONTEXT_TTL_MS = 120_000L;
+
+    private static final class SenderMediaContext {
+        final Map<String, String> headers;
+        final String pageUrl;
+        final long updatedAtMs;
+
+        SenderMediaContext(Map<String, String> headers, String pageUrl, long updatedAtMs) {
+            this.headers = Collections.unmodifiableMap(new HashMap<>(headers));
+            this.pageUrl = pageUrl == null ? "" : pageUrl;
+            this.updatedAtMs = updatedAtMs;
+        }
+    }
 
     private static final class ApplicationSession {
         final String appId;
@@ -184,6 +198,7 @@ public final class CastServer {
             }
             sockets.clear();
             senderOutputs.clear();
+            senderMediaContexts.clear();
             application = null;
             sessionRouter.closeSession();
 
@@ -259,6 +274,7 @@ public final class CastServer {
         }
         sockets.clear();
         senderOutputs.clear();
+        senderMediaContexts.clear();
 
         Thread thread = acceptThread;
         acceptThread = null;
@@ -420,6 +436,7 @@ public final class CastServer {
                 // A reconnect may already have replaced this socket for the same
                 // logical senderId. Never let the old socket tear down the new session.
                 if (removeSenderOutputIfCurrent(sender, output)) {
+                    senderMediaContexts.remove(sender);
                     handleSenderTransportClosed(sender, "socket-disconnected");
                 } else {
                     Log.i(TAG, "Ignoring stale socket close for sender=" + sender);
@@ -457,12 +474,21 @@ public final class CastServer {
                         + request.optInt("requestId", 0));
             }
             if ("LOAD".equals(commandType)) {
+                payload = mergeSenderMediaContext(sender, payload);
+                request = parseJson(payload);
                 JSONObject media = request.optJSONObject("media");
                 String contentId = media == null ? "" : media.optString("contentId", "");
                 String resolvedUrl = CastMediaController.resolvePlayableUrl(media);
+                Map<String, String> headers = CastMediaController.extractRequestHeaders(request, media);
+                String pageUrl = CastMediaController.extractFallbackPageUrl(
+                        request, media, resolvedUrl, headers);
                 Log.i(TAG, "LOAD contentId=" + describeMediaUrl(contentId)
                         + " resolved=" + describeMediaUrl(resolvedUrl)
-                        + " mime=" + (media == null ? "" : media.optString("contentType", "")));
+                        + " page=" + describeMediaUrl(pageUrl)
+                        + " headerNames=" + headers.keySet()
+                        + " mime=" + (media == null ? "" : media.optString("contentType", ""))
+                        + " customDataKeys=" + jsonKeys(media == null
+                                ? null : media.optJSONObject("customData")));
             }
             if (HEARTBEAT.equals(namespace)) {
                 if ("PING".equals(request.optString("type"))) {
@@ -594,9 +620,16 @@ public final class CastServer {
 
             if (CONNECT_SDK.equals(namespace)) {
                 JSONObject customMessage = parseJson(payload);
+                rememberSenderMediaContext(sender, customMessage);
+                Map<String, String> contextHeaders =
+                        CastMediaController.extractRequestHeaders(customMessage, null);
+                String contextPage = CastMediaController.extractFallbackPageUrl(
+                        customMessage, null, "", contextHeaders);
                 Log.i(TAG, "ConnectSDK channel message sender=" + sender
                         + " type=" + customMessage.optString("type", "<none>")
-                        + " keys=" + jsonKeys(customMessage));
+                        + " keys=" + jsonKeys(customMessage)
+                        + " page=" + describeMediaUrl(contextPage)
+                        + " headerNames=" + contextHeaders.keySet());
                 return replies;
             }
 
@@ -650,15 +683,79 @@ public final class CastServer {
                 + " appOwner=" + ownsApplication + " mediaOwner=" + ownsPlayback
                 + " hasSession=" + hasSession + " accepted=" + accepted);
         if (!accepted) return false;
+        senderMediaContexts.remove(sender);
         if (ownsApplication || ownsPlayback || (authoritativeReceiverStop && current != null)) application = null;
         sessionRouter.closeSession();
         return true;
     }
 
     private void handleSenderTransportClosed(String sender, String reason) {
+        senderMediaContexts.remove(sender);
         if (!stopSessionForSender(sender, "", reason, false)) {
             notifySenderDisconnected(sender);
         }
+    }
+
+    private void rememberSenderMediaContext(String sender, JSONObject message) {
+        if (sender == null || sender.isEmpty() || message == null) return;
+        Map<String, String> incomingHeaders =
+                CastMediaController.extractRequestHeaders(message, null);
+        String incomingPage = CastMediaController.extractFallbackPageUrl(
+                message, null, "", incomingHeaders);
+        if (incomingHeaders.isEmpty() && incomingPage.isEmpty()) return;
+        SenderMediaContext previous = senderMediaContexts.get(sender);
+        LinkedHashMap<String, String> merged = new LinkedHashMap<>();
+        String page = "";
+        if (previous != null
+                && System.currentTimeMillis() - previous.updatedAtMs <= SENDER_MEDIA_CONTEXT_TTL_MS) {
+            merged.putAll(previous.headers);
+            page = previous.pageUrl;
+        }
+        merged.putAll(incomingHeaders);
+        if (!incomingPage.isEmpty()) page = incomingPage;
+        senderMediaContexts.put(sender, new SenderMediaContext(
+                merged, page, System.currentTimeMillis()));
+    }
+
+    private String mergeSenderMediaContext(String sender, String payload) {
+        SenderMediaContext context = senderMediaContexts.get(sender);
+        if (context == null) return payload;
+        if (System.currentTimeMillis() - context.updatedAtMs > SENDER_MEDIA_CONTEXT_TTL_MS) {
+            senderMediaContexts.remove(sender, context);
+            return payload;
+        }
+        try {
+            JSONObject request = new JSONObject(payload);
+            if (!"LOAD".equals(request.optString("type", ""))) return payload;
+            JSONObject media = request.optJSONObject("media");
+            if (media == null) return payload;
+            Map<String, String> merged = new LinkedHashMap<>(context.headers);
+            merged.putAll(CastMediaController.extractRequestHeaders(request, media));
+            String resolved = CastMediaController.resolvePlayableUrl(media);
+            String page = CastMediaController.extractFallbackPageUrl(request, media, resolved, merged);
+            if (page.isEmpty()) page = context.pageUrl;
+            if (!merged.isEmpty() || !page.isEmpty()) {
+                JSONObject customData = media.optJSONObject("customData");
+                if (customData == null) customData = new JSONObject();
+                if (!merged.isEmpty()) {
+                    JSONObject headers = new JSONObject();
+                    for (Map.Entry<String, String> header : merged.entrySet()) {
+                        headers.put(header.getKey(), header.getValue());
+                    }
+                    customData.put("headers", headers);
+                }
+                if (!page.isEmpty()) customData.put("pageUrl", page);
+                media.put("customData", customData);
+                request.put("media", media);
+                Log.i(TAG, "Applied sender media context sender=" + sender
+                        + " page=" + describeMediaUrl(page)
+                        + " headerNames=" + merged.keySet());
+                return request.toString();
+            }
+        } catch (JSONException error) {
+            Log.w(TAG, "Could not merge sender media context", error);
+        }
+        return payload;
     }
 
     private void notifySenderConnected(String sender) {
