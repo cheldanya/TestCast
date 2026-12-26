@@ -335,8 +335,10 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         playbackOriginScheme = origin == null ? "" : origin.scheme();
         playbackOriginHost = origin == null ? "" : origin.host();
         playbackOriginPort = origin == null ? -1 : origin.port();
-        String effectiveUserAgent = headerValue(playbackHeaders, "User-Agent");
-        if (effectiveUserAgent.isEmpty()) effectiveUserAgent = playbackUserAgent;
+        String suppliedUserAgent = headerValue(playbackHeaders, "User-Agent");
+        final String effectiveUserAgent = suppliedUserAgent.isEmpty()
+                ? playbackUserAgent : suppliedUserAgent;
+        final String initialReferer = playbackReferer;
 
         Uri uri = Uri.parse(requestedUrl);
         Log.i(TAG, "LOAD handler=" + handler
@@ -365,7 +367,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                                         .callTimeout(10, TimeUnit.SECONDS)
                                         .readTimeout(8, TimeUnit.SECONDS)
                                         .build(),
-                                requestedUrl, effectiveUserAgent, playbackReferer);
+                                requestedUrl, effectiveUserAgent, initialReferer);
                         if (generation != loadGeneration.get()) return;
                         Log.i(TAG, "Resolved web/unknown Cast content to "
                                 + MediaUrl.handler(resolved.url, resolved.mimeType)
@@ -386,7 +388,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                             Log.w(TAG, "URL preflight did not identify HTML media; "
                                     + "falling back to Media3 sniffing", error);
                             loadResolved(requestedUrl, mimeType, startPositionMs,
-                                    autoplay, generation, playbackReferer);
+                                    autoplay, generation, initialReferer);
                         } else {
                             String message = "HTML/iframe handler: " + error.getClass().getSimpleName()
                                     + ": " + String.valueOf(error.getMessage());
@@ -402,7 +404,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             } catch (RejectedExecutionException shutdown) {
                 if (handler == MediaUrl.Handler.UNKNOWN) {
                     loadResolved(requestedUrl, mimeType, startPositionMs, autoplay,
-                            generation, playbackReferer);
+                            generation, initialReferer);
                 } else {
                     lastError = "HTML/iframe resolver is shutting down";
                     publishLoadFailure(lastError);
