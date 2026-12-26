@@ -14,6 +14,7 @@ public final class ReceiverSettings {
     private static final String CAST_ENABLED = "cast_enabled";
     private static final String DIAL_ENABLED = "youtube_dial_enabled";
     private static final String SOCKS_PROXY_ENABLED = "socks_proxy_enabled";
+    private static final String DIAGNOSTIC_LOG_ENABLED = "diagnostic_log_enabled";
     private static final String SOCKS_PROXY_HOST = "socks_proxy_host";
     private static final String SOCKS_PROXY_PORT = "socks_proxy_port";
 
@@ -64,6 +65,14 @@ public final class ReceiverSettings {
 
     public void setDialEnabled(boolean enabled) {
         preferences.edit().putBoolean(DIAL_ENABLED, enabled).apply();
+    }
+
+    public boolean isDiagnosticLogEnabled() {
+        return preferences.getBoolean(DIAGNOSTIC_LOG_ENABLED, false);
+    }
+
+    public void setDiagnosticLogEnabled(boolean enabled) {
+        preferences.edit().putBoolean(DIAGNOSTIC_LOG_ENABLED, enabled).apply();
     }
 
     public boolean isSocksProxyEnabled() {
