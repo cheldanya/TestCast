@@ -56,6 +56,22 @@ public final class MediaUrlTest {
     }
 
     @Test
+    public void classifiesMediaAndWebPageHandlers() {
+        assertEquals(MediaUrl.Handler.HLS,
+                MediaUrl.handler("https://cdn.example/live.m3u8", ""));
+        assertEquals(MediaUrl.Handler.DASH,
+                MediaUrl.handler("https://cdn.example/manifest.mpd", ""));
+        assertEquals(MediaUrl.Handler.VIDEO,
+                MediaUrl.handler("https://cdn.example/movie.mp4", ""));
+        assertEquals(MediaUrl.Handler.AUDIO,
+                MediaUrl.handler("https://cdn.example/song.mp3", ""));
+        assertEquals(MediaUrl.Handler.WEB_PAGE,
+                MediaUrl.handler("https://site.example/watch", "text/html; charset=utf-8"));
+        assertEquals(MediaUrl.Handler.UNKNOWN,
+                MediaUrl.handler("https://cdn.example/stream", ""));
+    }
+
+    @Test
     public void preservesReliableDeclaredMimeWhenUrlHasNoExtension() {
         assertEquals("video/mp4", MediaUrl.playbackMimeType(
                 "http://192.168.0.117:8010", "video/mp4; codecs=avc1"));
