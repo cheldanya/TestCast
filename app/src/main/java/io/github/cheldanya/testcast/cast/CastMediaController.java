@@ -6,7 +6,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Cast media-namespace state machine.
@@ -196,14 +200,61 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             // Some senders wrap the real URL in a JSON contentId and label the
             // wrapper application/json. Never pass that wrapper MIME to a media decoder.
             if (MediaUrl.isJsonMime(declaredMime)) declaredMime = "";
+            Map<String, String> requestHeaders = extractRequestHeaders(request, media);
             player.load(contentId, MediaUrl.playbackMimeType(contentId, declaredMime),
-                    pendingStartMs, autoplay);
+                    pendingStartMs, autoplay, requestHeaders);
             output.add(Outbound.to(senderId, status(requestId, true)));
             output.add(Outbound.broadcast(senderId, status(0, true)));
         } catch (RuntimeException failure) {
             safeStop();
             endSession("ERROR");
             output.add(Outbound.to(senderId, simple("LOAD_FAILED", requestId)));
+        }
+    }
+
+    private static Map<String, String> extractRequestHeaders(JSONObject request, JSONObject media) {
+        LinkedHashMap<String, String> result = new LinkedHashMap<>();
+        copyHeaderContainer(result, request == null ? null : request.optJSONObject("headers"));
+        copyNestedHeaderContainers(result, request == null ? null : request.optJSONObject("customData"));
+        copyHeaderContainer(result, media == null ? null : media.optJSONObject("headers"));
+        copyNestedHeaderContainers(result, media == null ? null : media.optJSONObject("customData"));
+        return result.isEmpty() ? Collections.emptyMap()
+                : Collections.unmodifiableMap(result);
+    }
+
+    private static void copyNestedHeaderContainers(Map<String, String> target, JSONObject source) {
+        if (source == null) return;
+        copyHeaderContainer(target, source.optJSONObject("headers"));
+        copyHeaderContainer(target, source.optJSONObject("requestHeaders"));
+        copyHeaderContainer(target, source.optJSONObject("httpHeaders"));
+    }
+
+    private static void copyHeaderContainer(Map<String, String> target, JSONObject source) {
+        if (source == null || target.size() >= 16) return;
+        JSONArray names = source.names();
+        if (names == null) return;
+        for (int i = 0; i < names.length() && target.size() < 16; i++) {
+            String name = names.optString(i, "").trim();
+            String canonical = canonicalRequestHeader(name);
+            Object rawValue = source.opt(name);
+            if (canonical.isEmpty() || !(rawValue instanceof String)) continue;
+            String value = ((String) rawValue).trim();
+            if (value.isEmpty() || value.length() > 8192
+                    || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) continue;
+            target.put(canonical, value);
+        }
+    }
+
+    private static String canonicalRequestHeader(String name) {
+        switch (name.toLowerCase(Locale.US)) {
+            case "accept": return "Accept";
+            case "accept-language": return "Accept-Language";
+            case "authorization": return "Authorization";
+            case "cookie": return "Cookie";
+            case "origin": return "Origin";
+            case "referer": return "Referer";
+            case "user-agent": return "User-Agent";
+            default: return "";
         }
     }
 
