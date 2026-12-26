@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.cheldanya.testcast"
         minSdk = 23
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.6.3"
+        versionCode = 30
+        versionName = "0.6.4"
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
     }
 
