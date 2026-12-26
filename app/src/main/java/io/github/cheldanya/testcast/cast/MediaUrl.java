@@ -30,6 +30,26 @@ public final class MediaUrl {
         return Handler.UNKNOWN;
     }
 
+    /** YouTube pages are launched by the DIAL application, never by Cast media LOAD. */
+    public static boolean isYouTubePage(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            URI uri = URI.create(first(value.trim()));
+            String host = uri.getHost();
+            if (host == null) return false;
+            String normalized = host.toLowerCase(Locale.US);
+            while (normalized.endsWith(".")) {
+                normalized = normalized.substring(0, normalized.length() - 1);
+            }
+            return normalized.equals("youtu.be")
+                    || normalized.equals("youtube.com") || normalized.endsWith(".youtube.com")
+                    || normalized.equals("youtube-nocookie.com")
+                    || normalized.endsWith(".youtube-nocookie.com");
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
+    }
+
     public static String normalizeMime(String value) {
         if (value == null) return "";
         String normalized = value.trim().toLowerCase(Locale.US);
