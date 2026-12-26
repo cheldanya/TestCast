@@ -89,7 +89,9 @@ public final class CastSessionRouter {
         boolean wasActive = controller.isActive();
         controller.onSessionClosed();
         senders.clear();
-        if (wasActive) notifySessionClosed();
+        // Close the TV surface even if the media state already went idle but the
+        // Activity is still visible (for example after a sender-side STOP/CLOSE).
+        notifySessionClosed();
     }
 
     private List<String> wrap(CastMediaController.Outbound response) {
