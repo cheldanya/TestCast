@@ -1,11 +1,11 @@
 package io.github.cheldanya.testcast.runtime;
 
 import android.util.Log;
+import android.os.SystemClock;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Best-effort recovery for the receiver's three fixed ports.
@@ -44,7 +44,7 @@ public final class PortReclaimer {
             reader.setDaemon(true);
             reader.start();
 
-            if (!process.waitFor(7, TimeUnit.SECONDS)) {
+            if (!waitForProcess(process, 7_000L)) {
                 process.destroy();
                 Log.e(TAG, "Root port-reclaim command timed out for " + port);
                 return false;
@@ -64,6 +64,26 @@ public final class PortReclaimer {
                 try { process.getOutputStream().close(); } catch (Exception ignored) { }
                 try { process.getErrorStream().close(); } catch (Exception ignored) { }
             }
+        }
+    }
+
+    /** Poll exitValue instead of Process.waitFor(timeout), added in API 26. */
+    private static boolean waitForProcess(Process process, long timeoutMs)
+            throws InterruptedException {
+        long deadline = SystemClock.elapsedRealtime() + timeoutMs;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try {
+                process.exitValue();
+                return true;
+            } catch (IllegalThreadStateException stillRunning) {
+                Thread.sleep(50L);
+            }
+        }
+        try {
+            process.exitValue();
+            return true;
+        } catch (IllegalThreadStateException stillRunning) {
+            return false;
         }
     }
 
