@@ -38,6 +38,8 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import java.util.concurrent.Callable;
@@ -77,6 +79,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     });
     private final AtomicLong loadGeneration = new AtomicLong();
     private volatile String playbackReferer = "";
+    private volatile Map<String, String> playbackHeaders = Collections.emptyMap();
+    private volatile String playbackOriginHost = "";
     // Do not call into CastSessionRouter synchronously from ExoPlayer's application looper.
     private final ExecutorService callbackExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "TestCast-Media3-Callbacks");
@@ -134,7 +138,20 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .addInterceptor(chain -> {
-                    Request request = chain.request();
+                    Request original = chain.request();
+                    Request.Builder requestBuilder = original.newBuilder();
+                    Map<String, String> headers = playbackHeaders;
+                    boolean sameOriginHost = playbackOriginHost.isEmpty()
+                            || playbackOriginHost.equalsIgnoreCase(original.url().host());
+                    for (Map.Entry<String, String> header : headers.entrySet()) {
+                        String name = header.getKey();
+                        boolean sensitive = "Cookie".equalsIgnoreCase(name)
+                                || "Authorization".equalsIgnoreCase(name);
+                        if (!sensitive || sameOriginHost) {
+                            requestBuilder.header(name, header.getValue());
+                        }
+                    }
+                    Request request = requestBuilder.build();
                     String referer = WebMediaResolver.safeReferer(
                             playbackReferer, request.url().toString());
                     if (!referer.isEmpty() && request.header("Referer") == null) {
@@ -269,6 +286,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
+        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap());
+    }
+
+    @Override
+    public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                     Map<String, String> requestHeaders) {
         if (url == null || url.trim().isEmpty()) {
             throw new IllegalArgumentException("Media URL is empty");
         }
@@ -278,8 +301,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         long generation = loadGeneration.incrementAndGet();
         lastError = "";
         playbackReferer = "";
+        playbackHeaders = requestHeaders == null || requestHeaders.isEmpty()
+                ? Collections.emptyMap()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(requestHeaders));
 
         Uri uri = Uri.parse(requestedUrl);
+        playbackOriginHost = uri.getHost() == null ? "" : uri.getHost();
         Log.i(TAG, "LOAD handler=" + handler
                 + " uri=" + uri.getScheme() + "://" + uri.getHost()
                 + " declaredMime=" + String.valueOf(mimeType)
@@ -414,6 +441,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         cachedPositionMs = 0L;
         cachedDurationMs = -1L;
         playbackReferer = "";
+        playbackHeaders = Collections.emptyMap();
+        playbackOriginHost = "";
         runOnPlayerThread(() -> {
             player.stop();
             player.clearMediaItems();
