@@ -412,6 +412,12 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
+    /** True only for the sender that issued the active media LOAD. */
+    public synchronized boolean isActiveSessionSender(String senderId) {
+        return active && senderId != null && !senderId.isEmpty()
+                && senderId.equals(loadSender);
+    }
+
     /**
      * A Cast sender disappearing ends the session it initiated. Ignore disconnects
      * from unrelated senders so a second phone cannot stop someone else's playback.
