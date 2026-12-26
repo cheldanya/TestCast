@@ -74,6 +74,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     private volatile String requestedUrl = "";
     private volatile Map<String, String> requestHeaders = Collections.emptyMap();
     private volatile String cookieScopeUrl = "";
+    private volatile String fallbackPageUrl = "";
     private final String defaultUserAgent;
     private volatile boolean autoplay;
     private volatile long pendingStartMs;
@@ -261,6 +262,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         String safe = validateHttpUrl(url);
         String safeCookieScope = validateOptionalHttpUrl(cookieScopeUrl);
         this.cookieScopeUrl = safeCookieScope.isEmpty() ? safe : safeCookieScope;
+        this.fallbackPageUrl = validateOptionalHttpUrl(fallbackPageUrl);
         this.requestHeaders = requestHeaders == null || requestHeaders.isEmpty()
                 ? Collections.emptyMap()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(requestHeaders));
@@ -333,7 +335,11 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         LinkedHashMap<String, String> navigationHeaders = new LinkedHashMap<>(headers);
         navigationHeaders.remove("User-Agent");
         navigationHeaders.remove("Cookie");
-        if (!sameHttpHost(url, cookieScopeUrl)) navigationHeaders.remove("Authorization");
+        if (!sameHttpOrigin(url, cookieScopeUrl)) navigationHeaders.remove("Authorization");
+        if (!navigationHeaders.containsKey("Referer") && !fallbackPageUrl.isEmpty()) {
+            String referer = WebMediaResolver.safeReferer(fallbackPageUrl, url);
+            if (!referer.isEmpty()) navigationHeaders.put("Referer", referer);
+        }
         String cookieHeader = headers.get("Cookie");
         java.util.List<String> cookies = CookieHeaderParser.toSetCookieHeaders(
                 cookieHeader, cookieScopeUrl.toLowerCase(java.util.Locale.US).startsWith("https://"));
@@ -382,12 +388,18 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         }
     }
 
-    private static boolean sameHttpHost(String first, String second) {
+    private static boolean sameHttpOrigin(String first, String second) {
         try {
             URI a = URI.create(first);
             URI b = URI.create(second);
-            return a.getHost() != null && b.getHost() != null
-                    && a.getHost().equalsIgnoreCase(b.getHost());
+            if (a.getHost() == null || b.getHost() == null
+                    || !a.getHost().equalsIgnoreCase(b.getHost())
+                    || !a.getScheme().equalsIgnoreCase(b.getScheme())) return false;
+            int aPort = a.getPort() >= 0 ? a.getPort()
+                    : ("https".equalsIgnoreCase(a.getScheme()) ? 443 : 80);
+            int bPort = b.getPort() >= 0 ? b.getPort()
+                    : ("https".equalsIgnoreCase(b.getScheme()) ? 443 : 80);
+            return aPort == bPort;
         } catch (RuntimeException ignored) {
             return false;
         }
@@ -409,6 +421,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         requestedUrl = "";
         requestHeaders = Collections.emptyMap();
         cookieScopeUrl = "";
+        fallbackPageUrl = "";
         pageLoaded = false;
         pageStartedAtMs = 0L;
         pendingStartMs = 0L;

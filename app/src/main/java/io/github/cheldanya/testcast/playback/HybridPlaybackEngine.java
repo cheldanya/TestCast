@@ -135,9 +135,10 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
         activate(target);
         if (target == browser) {
             browser.load(url, mimeType, startPositionMs, autoplay,
-                    this.requestHeaders, "", this.cookieScopeUrl);
+                    this.requestHeaders, this.fallbackPageUrl, this.cookieScopeUrl);
         } else {
-            media3.load(url, mimeType, startPositionMs, autoplay, this.requestHeaders);
+            media3.load(url, mimeType, startPositionMs, autoplay,
+                    this.requestHeaders, this.fallbackPageUrl, this.cookieScopeUrl);
         }
     }
 

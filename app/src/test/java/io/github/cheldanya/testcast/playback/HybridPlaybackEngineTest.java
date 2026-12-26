@@ -39,6 +39,29 @@ public final class HybridPlaybackEngineTest {
     }
 
     @Test
+    public void forwardsSenderHeadersPageAndCookieContextToBothBackends() {
+        FakeBackend media3 = new FakeBackend();
+        FakeBrowser browser = new FakeBrowser();
+        HybridPlaybackEngine hybrid = new HybridPlaybackEngine(media3, browser);
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+        headers.put("User-Agent", "Sender-UA");
+        headers.put("Cookie", "session=abc");
+        String page = "https://site.example/watch";
+
+        hybrid.load("https://cdn.example/stream.m3u8", "application/x-mpegURL",
+                0L, true, headers, page, page);
+        assertEquals(headers, media3.headers);
+        assertEquals(page, media3.pageUrl);
+        assertEquals(page, media3.cookieUrl);
+
+        hybrid.load("https://site.example/watch.html", "text/html",
+                0L, true, headers, page, page);
+        assertEquals(headers, browser.headers);
+        assertEquals(page, browser.pageUrl);
+        assertEquals(page, browser.cookieUrl);
+    }
+
+    @Test
     public void forwardsStateOnlyFromTheActiveBackend() {
         FakeBackend media3 = new FakeBackend();
         FakeBrowser browser = new FakeBrowser();
@@ -78,12 +101,23 @@ public final class HybridPlaybackEngineTest {
         int loads;
         long startPositionMs;
         boolean autoplay;
+        java.util.Map<String, String> headers = java.util.Collections.emptyMap();
+        String pageUrl = "";
+        String cookieUrl = "";
         float volume = 1.0f;
         boolean muted;
         float rate = 1.0f;
         @Override public void setListener(Listener listener) { this.listener = listener; }
         @Override public void load(String url, String mimeType, long start, boolean autoplay) {
             this.url = url; this.startPositionMs = start; this.autoplay = autoplay; loads++;
+        }
+        @Override public void load(String url, String mimeType, long start, boolean autoplay,
+                                   java.util.Map<String, String> headers, String pageUrl,
+                                   String cookieUrl) {
+            this.headers = new java.util.LinkedHashMap<>(headers);
+            this.pageUrl = pageUrl == null ? "" : pageUrl;
+            this.cookieUrl = cookieUrl == null ? "" : cookieUrl;
+            load(url, mimeType, start, autoplay);
         }
         @Override public void play() { }
         @Override public void pause() { }
