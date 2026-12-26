@@ -35,7 +35,7 @@ public final class HybridPlaybackEngineTest {
         assertEquals("https://cdn.example/master.m3u8", browser.url);
         assertEquals(2500L, browser.startPositionMs);
         assertTrue(browser.autoplay);
-        assertEquals(0, media3.loads == 0 ? 0 : 1);
+        assertEquals(1, media3.loads);
     }
 
     @Test
