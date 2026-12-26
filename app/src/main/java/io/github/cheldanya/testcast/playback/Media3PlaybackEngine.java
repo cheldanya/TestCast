@@ -92,7 +92,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     private volatile String lastError = "";
     private float volume = 1.0f;
     private boolean muted;
-    private State lastState = State.IDLE;
+    private volatile State lastState = State.IDLE;
     // Cast status polling must never synchronously wait for ExoPlayer's main looper.
     // The router holds its session lock while building MEDIA_STATUS responses.
     private volatile long cachedPositionMs;
@@ -318,11 +318,10 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         if (handler == MediaUrl.Handler.WEB_PAGE || handler == MediaUrl.Handler.UNKNOWN) {
             // Resolve extensionless URLs and static HTML/iframe wrappers away from
             // the player looper. Ordinary media is returned unchanged after sniffing.
-            runOnPlayerThread(() -> {
+            postOnPlayerThread(() -> {
                 player.stop();
                 player.clearMediaItems();
                 publishState(null);
-                return null;
             });
             try {
                 resolverExecutor.execute(() -> {
@@ -392,14 +391,13 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
         playbackReferer = referer == null ? "" : referer;
         try {
-            runOnPlayerThread(() -> {
-                if (generation != loadGeneration.get()) return null;
+            postOnPlayerThread(() -> {
+                if (generation != loadGeneration.get()) return;
                 cachedPositionMs = Math.max(0L, startPositionMs);
                 cachedDurationMs = -1L;
                 player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
                 player.setPlayWhenReady(autoplay);
                 player.prepare();
-                return null;
             });
         } catch (RuntimeException error) {
             lastError = "Media3 could not load resolved media: " + String.valueOf(error.getMessage());
@@ -430,12 +428,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public void play() {
-        runOnPlayerThread(() -> { player.play(); return null; });
+        postOnPlayerThread(player::play);
     }
 
     @Override
     public void pause() {
-        runOnPlayerThread(() -> { player.pause(); return null; });
+        postOnPlayerThread(player::pause);
     }
 
     @Override
@@ -446,27 +444,23 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         playbackReferer = "";
         playbackHeaders = Collections.emptyMap();
         playbackOriginHost = "";
-        runOnPlayerThread(() -> {
+        postOnPlayerThread(() -> {
             player.stop();
             player.clearMediaItems();
             publishState(null);
-            return null;
         });
     }
 
     @Override
     public void seekTo(long positionMs) {
         cachedPositionMs = Math.max(0L, positionMs);
-        runOnPlayerThread(() -> {
-            player.seekTo(Math.max(0L, positionMs));
-            return null;
-        });
+        postOnPlayerThread(() -> player.seekTo(Math.max(0L, positionMs)));
     }
 
     @Override
     public void setVolume(float volume) {
         this.volume = clamp(volume, 0.0f, 1.0f);
-        runOnPlayerThread(() -> { applyVolume(); return null; });
+        postOnPlayerThread(this::applyVolume);
     }
 
     @Override
@@ -478,10 +472,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     @Override
     public void setPlaybackRate(float rate) {
         float safeRate = clamp(rate, 0.25f, 4.0f);
-        runOnPlayerThread(() -> {
-            player.setPlaybackParameters(new PlaybackParameters(safeRate));
-            return null;
-        });
+        postOnPlayerThread(() ->
+                player.setPlaybackParameters(new PlaybackParameters(safeRate)));
     }
 
     @Override
@@ -496,14 +488,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public boolean isPlaying() {
-        return runOnPlayerThread(player::isPlaying);
+        return lastState == State.READY;
     }
 
     @Override
     public State getState() {
-        return runOnPlayerThread(() ->
-                mapState(player.getPlaybackState(), player.getPlayWhenReady(),
-                        player.getPlayerError() != null));
+        return lastState;
     }
 
     @Override
@@ -647,6 +637,25 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                     // The service is already shutting down.
                 }
             }
+        }
+    }
+
+    /** Enqueue player mutations without waiting while a Cast/session lock is held. */
+    private void postOnPlayerThread(Runnable operation) {
+        if (released) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            operation.run();
+            return;
+        }
+        if (!playerHandler.post(() -> {
+            if (released) return;
+            try {
+                operation.run();
+            } catch (RuntimeException error) {
+                Log.e(TAG, "Asynchronous Media3 command failed", error);
+            }
+        })) {
+            Log.w(TAG, "Media3 main-thread handler rejected an asynchronous command");
         }
     }
 
