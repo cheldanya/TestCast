@@ -60,7 +60,7 @@ public class CastMediaControllerTest {
                 .put("Referer", "https://www.example.org/watch")
                 .put("Cookie", "session=private-value")
                 .put("User-Agent", "Mozilla/5.0")
-                .put("Accept", "video/*\\r\\nInjected: yes")
+                .put("Accept", "video/*\r\nInjected: yes")
                 .put("X-Unsafe", "must-not-forward");
         JSONObject media = new JSONObject()
                 .put("contentId", "https://cdn.example/video.mp4")
