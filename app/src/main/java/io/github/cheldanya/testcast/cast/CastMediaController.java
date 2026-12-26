@@ -159,7 +159,9 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         String[] fields = {"contentUrl", "contentId", "entity"};
         for (String field : fields) {
             String candidate = media.optString(field, "").trim();
-            if (MediaUrl.isYouTubePage(MediaUrl.first(candidate))) return true;
+            for (String url : MediaUrl.all(candidate)) {
+                if (MediaUrl.isYouTubePage(url)) return true;
+            }
         }
         return false;
     }
