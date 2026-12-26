@@ -89,8 +89,14 @@ public final class CastSessionRouter {
             String senderId = systemMessage.optString("senderId", "");
             String type = systemMessage.optString("type", "");
             if (senderId.isEmpty()) return;
-            if ("senderconnected".equalsIgnoreCase(type)) senders.add(senderId);
-            else if ("senderdisconnected".equalsIgnoreCase(type)) senders.remove(senderId);
+            if ("senderconnected".equalsIgnoreCase(type)) {
+                senders.add(senderId);
+            } else if ("senderdisconnected".equalsIgnoreCase(type)) {
+                senders.remove(senderId);
+                if (controller.onSenderDisconnected(senderId)) {
+                    // ExoPlayer transitions to IDLE; CastPlaybackActivity closes its surface.
+                }
+            }
         } catch (JSONException ignored) { }
     }
 
