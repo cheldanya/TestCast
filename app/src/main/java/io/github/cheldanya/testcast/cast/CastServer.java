@@ -98,6 +98,14 @@ public final class CastServer {
 
     private static boolean hasPlayableMediaUrl(JSONObject media) {
         if (media == null) return false;
+        String[] youtubeCandidates = {
+                media.optString("contentUrl", ""),
+                media.optString("contentId", ""),
+                media.optString("entity", "")
+        };
+        for (String candidate : youtubeCandidates) {
+            if (MediaUrl.isYouTubePage(MediaUrl.first(candidate))) return false;
+        }
         String[] candidates = {
                 media.optString("contentUrl", ""),
                 media.optString("contentId", ""),
@@ -107,7 +115,6 @@ public final class CastServer {
             String url = MediaUrl.first(candidate);
             if (url == null) continue;
             String value = url.trim();
-            if (MediaUrl.isYouTubePage(value)) return false;
             if (value.regionMatches(true, 0, "https://", 0, 8)
                     || value.regionMatches(true, 0, "http://", 0, 7)) {
                 return true;
