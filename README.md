@@ -24,10 +24,14 @@ No other network protocol families or general media-browser roles are part of th
 
 ## 0.9.0 prerelease
 
+- Make Media3 commands asynchronous at the Cast boundary and expose cached playback state so STOP/CLOSE and playback callbacks cannot deadlock the session router while waiting for the UI/player looper.
+- Route Cast app messages addressed to either `sessionId` or `transportId`; advertise the same app route for compatibility with senders that use the session UUID as the destination.
+- Send the platform receiver's launch handshake in the expected order: running receiver status, `LAUNCH_STATUS`, then request-correlated receiver status.
+- Fall back to the WebView backend once when direct HTTP(S) media playback fails; cap stalled media reads so a broken stream does not hold the Cast session indefinitely.
 - Correct the VK Cast app ID `07A4434E`: it is no longer misclassified as YouTube/DIAL and is handled by the generic Cast receiver fallback.
 - Advertise the Connect SDK custom namespace used by clients such as Web Video Caster; diagnostics record only message types and JSON key names.
 - Forward a bounded allowlist of sender-provided HTTP headers from Cast media custom data to Media3 and WebView. Cookie and Authorization are restricted to the original host; header values are never written to logs.
-- Register a new launcher banner resource ID (`tv_banner_090`) in both application and Leanback activity metadata to avoid reuse of the previous cached resource.
+- Replace the canonical `drawable-nodpi/tv_banner.xml` artwork used by both application and Leanback activity metadata; this fixes the old banner remaining visible in the launcher.
 - Set Android version to 0.9.0 (`versionCode` 90). The Release variant keeps the main package ID `io.github.cheldanya.testcast`; Debug remains isolated as `io.github.cheldanya.testcast.preview`.
 - Add optional permanent release signing through GitHub Actions secrets. The private keystore must be backed up offline and must never be committed to the repository.
 
