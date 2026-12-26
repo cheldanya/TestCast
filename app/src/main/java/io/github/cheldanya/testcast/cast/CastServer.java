@@ -263,6 +263,8 @@ public final class CastServer {
     }
 
     public synchronized void stop() {
+        // Publish the last IDLE media status while sender sockets are still writable.
+        closePlaybackSessionFromReceiver();
         running.set(false);
         activeIdentity = null;
         SSLServerSocket current = listener;
@@ -285,8 +287,20 @@ public final class CastServer {
         if (timer != null) timer.shutdownNow();
         clients.shutdownNow();
         application = null;
-        sessionRouter.closeSession();
         Log.i(TAG, "Cast V2 listener stopped");
+    }
+
+    /** Close playback from the TV UI and publish the final media IDLE state first. */
+    public void closePlaybackSessionFromReceiver() {
+        String sourceId = activeTransportId();
+        List<String> frames = sessionRouter.closeSession();
+        if (frames.isEmpty()) return;
+        try {
+            deliverRouterFrames(frames, null, sourceId);
+            Log.i(TAG, "Published final Cast MEDIA_STATUS IDLE to connected senders");
+        } catch (Exception error) {
+            Log.w(TAG, "Could not publish final Cast media status", error);
+        }
     }
 
     public boolean isRunning() {
@@ -685,8 +699,14 @@ public final class CastServer {
                 + " hasSession=" + hasSession + " accepted=" + accepted);
         if (!accepted) return false;
         senderMediaContexts.remove(sender);
+        String sourceId = activeTransportId();
+        List<String> closedFrames = sessionRouter.closeSession();
         if (ownsApplication || ownsPlayback || (authoritativeReceiverStop && current != null)) application = null;
-        sessionRouter.closeSession();
+        try {
+            deliverRouterFrames(closedFrames, null, sourceId);
+        } catch (Exception error) {
+            Log.w(TAG, "Could not publish final Cast media status after " + reason, error);
+        }
         return true;
     }
 
