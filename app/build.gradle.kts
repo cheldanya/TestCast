@@ -28,6 +28,7 @@ android {
         signingConfigs {
             create("release") {
                 storeFile = file(releaseStoreFilePath!!)
+                storeType = "PKCS12"
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
                 keyPassword = releaseKeyPassword
