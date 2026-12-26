@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+  <title id="title">TestCast for Android TV</title>
+  <desc id="desc">Minimal navy Android TV banner with a cyan display, play mark and Cast signal arcs.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071321"/><stop offset="1" stop-color="#0A1B2F"/>
+    </linearGradient>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#102B4A"/><stop offset="1" stop-color="#0A1C32"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="540" fill="url(#background)"/>
+  <g fill="none" stroke="#17314C" stroke-width="3" opacity=".55">
+    <path d="M670 0c110 76 186 166 290 184M710 0c92 80 157 160 250 210"/>
+    <path d="M690 540c100-92 173-145 270-160M740 540c83-90 143-132 220-145"/>
+  </g>
+  <rect x="88" y="150" width="224" height="224" rx="42" fill="url(#tile)" stroke="#1C456A" stroke-width="2"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M170 195h104c12 0 18 7 18 19v106c0 12-6 18-18 18h-24" stroke="#F4F7FF" stroke-width="13"/>
+    <path d="M202 232l66 42-66 42z" fill="#20C5F4" stroke="none"/>
+    <path d="M118 282c42 0 76 34 76 76M118 316c23 0 42 19 42 42M118 350c4 0 8 4 8 8" stroke="#20C5F4" stroke-width="12"/>
+  </g>
+  <text x="365" y="260" fill="#F4F7FF" font-family="Inter,Roboto,Arial,sans-serif" font-size="78" font-weight="700" letter-spacing="-2">Test</text>
+  <text x="568" y="260" fill="#20C5F4" font-family="Inter,Roboto,Arial,sans-serif" font-size="78" font-weight="700" letter-spacing="-2">Cast</text>
+  <path d="M365 345h530" stroke="#1B3550" stroke-width="2"/>
+  <path d="M365 345h92" stroke="#20C5F4" stroke-width="5"/>
+  <text x="370" y="322" fill="#A9BCD0" font-family="Inter,Roboto,Arial,sans-serif" font-size="24" letter-spacing="2">CAST RECEIVER  •  ANDROID TV</text>
+</svg>
