@@ -12,7 +12,7 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     }
 
     private final PlaybackEngine media3;
-    private final WebViewPlaybackEngine browser;
+    private final PlaybackEngine browser;
     private volatile PlaybackEngine active;
     private volatile Listener listener;
     private volatile BackendListener backendListener;
@@ -20,7 +20,7 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     private boolean muted;
     private float playbackRate = 1.0f;
 
-    public HybridPlaybackEngine(PlaybackEngine media3, WebViewPlaybackEngine browser) {
+    public HybridPlaybackEngine(PlaybackEngine media3, PlaybackEngine browser) {
         if (media3 == null || browser == null) {
             throw new IllegalArgumentException("Both playback backends are required");
         }
@@ -40,7 +40,12 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     }
 
     public PlaybackEngine getActiveBackend() { return active; }
-    public WebViewPlaybackEngine getBrowserBackend() { return browser; }
+
+    /** Returns the Activity-hosted browser implementation, or null for a test/fallback backend. */
+    public WebViewPlaybackEngine getBrowserBackend() {
+        return browser instanceof WebViewPlaybackEngine
+                ? (WebViewPlaybackEngine) browser : null;
+    }
 
     public void setBackendListener(BackendListener listener) {
         backendListener = listener;
@@ -66,6 +71,14 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
 
     @Override public void setListener(Listener listener) {
         this.listener = listener;
+        if (listener != null) {
+            PlaybackEngine current = active;
+            String error = current instanceof Media3PlaybackEngine
+                    ? ((Media3PlaybackEngine) current).getLastError()
+                    : current instanceof WebViewPlaybackEngine
+                            ? ((WebViewPlaybackEngine) current).getLastError() : null;
+            listener.onStateChanged(current.getState(), error);
+        }
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
@@ -103,10 +116,16 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
 
     public String getLastError() {
         if (active instanceof Media3PlaybackEngine) return ((Media3PlaybackEngine) active).getLastError();
-        return browser.getLastError();
+        if (active instanceof WebViewPlaybackEngine) return ((WebViewPlaybackEngine) active).getLastError();
+        return "";
     }
 
     @Override public void release() {
+        listener = null;
+        backendListener = null;
+        if (media3 instanceof Media3PlaybackEngine) {
+            ((Media3PlaybackEngine) media3).setHtmlFallbackListener(null);
+        }
         media3.release();
         browser.release();
     }

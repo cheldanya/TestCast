@@ -474,6 +474,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     @Override
     public void release() {
         listener = null;
+        htmlFallbackListener = null;
         loadGeneration.incrementAndGet();
         resolverExecutor.shutdownNow();
         playbackReferer = "";
@@ -560,7 +561,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     }
 
     private void publishState(String error) {
-        State next = mapState(player.getPlaybackState(),
+        State next = mapState(player.getPlaybackState(), player.getPlayWhenReady(),
                 error != null || player.getPlayerError() != null);
         if (next != lastState || error != null) {
             lastState = next;
@@ -614,10 +615,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         }
     }
 
-    private static State mapState(int playbackState, boolean hasError) {
+    private static State mapState(int playbackState, boolean playWhenReady, boolean hasError) {
         if (hasError) return State.ERROR;
         if (playbackState == Player.STATE_BUFFERING) return State.BUFFERING;
-        if (playbackState == Player.STATE_READY) return State.READY;
+        if (playbackState == Player.STATE_READY) {
+            return playWhenReady ? State.READY : State.PAUSED;
+        }
         if (playbackState == Player.STATE_ENDED) return State.ENDED;
         return State.IDLE;
     }

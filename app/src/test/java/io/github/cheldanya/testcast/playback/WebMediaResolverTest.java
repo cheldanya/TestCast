@@ -269,4 +269,26 @@ public final class WebMediaResolverTest {
                 WebMediaResolver.findStaticMediaUrl(html,
                         URI.create("https://site.example/watch")));
     }
+    @Test
+    public void scriptDrivenHtmlRequiresBrowserPlayback() throws Exception {
+        MockWebServer server = new MockWebServer();
+        try {
+            server.start();
+            server.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "text/html; charset=utf-8")
+                    .setBody("<!doctype html><html><body><script>"
+                            + "new MediaSource();document.body.dataset.ready='1';"
+                            + "</script></body></html>"));
+            try {
+                WebMediaResolver.resolve(new OkHttpClient(),
+                        server.url("/watch").toString(), "TestCast");
+                fail("Expected browser playback to be required");
+            } catch (WebMediaResolver.BrowserPlaybackRequiredException expected) {
+                assertTrue(expected.getMessage().contains("browser playback is required"));
+            }
+            assertNotNull(server.takeRequest());
+        } finally {
+            server.shutdown();
+        }
+    }
 }

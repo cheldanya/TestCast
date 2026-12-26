@@ -270,6 +270,19 @@ public class CastMediaControllerTest {
         assertEquals(1L, challenge.number(3, 0));
     }
 
+    @Test
+    public void pausedBackendStateIsReflectedInCastMediaStatus() throws Exception {
+        CastMediaController controller = new CastMediaController(new FakePlayback());
+        controller.handle("sender-1", loadRequest());
+        controller.onPlaybackStateChanged(PlaybackEngine.State.PAUSED, null);
+
+        List<CastMediaController.Outbound> result = controller.handle("sender-1",
+                "{\\"type\\":\\"GET_STATUS\\",\\"requestId\\":15}");
+        JSONObject response = new JSONObject(result.get(0).payload);
+        assertEquals("PAUSED", response.getJSONArray("status")
+                .getJSONObject(0).getString("playerState"));
+    }
+
     private static String loadRequest() {
         return "{\"type\":\"LOAD\",\"requestId\":1,\"media\":{\"contentId\":\"https://example.test/a.mp4\"}}";
     }

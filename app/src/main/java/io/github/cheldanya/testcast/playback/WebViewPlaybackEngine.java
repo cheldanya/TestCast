@@ -2,7 +2,6 @@ package io.github.cheldanya.testcast.playback;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -40,6 +39,8 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class WebViewPlaybackEngine implements PlaybackEngine {
     private static final String TAG = "TestCast/WebView";
+    private static final long PAGE_LOAD_TIMEOUT_MS = 60_000L;
+    private static final long PLAYBACK_STALL_TIMEOUT_MS = 45_000L;
     private static final String MEDIA_STATE_SCRIPT =
             "(function(){var found=[];function scan(d,n){if(!d||n>4)return;"
             + "try{var e=d.querySelectorAll('video,audio');for(var i=0;i<e.length;i++)found.push(e[i]);"
@@ -73,15 +74,25 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     private volatile boolean pageLoaded;
     private volatile long pageFinishedAtMs;
     private volatile boolean autoplayAttempted;
-    private float volume = 1.0f;
-    private boolean muted;
-    private float playbackRate = 1.0f;
+    private volatile float volume = 1.0f;
+    private volatile boolean muted;
+    private volatile float playbackRate = 1.0f;
+    private volatile int lastAppliedMediaCount = -1;
+    private volatile long pageStartedAtMs;
+    private volatile long lastPositionProgressAtMs;
+    private volatile long lastObservedPositionMs = -1L;
+    private volatile String lastPublishedError = "";
 
     private final Runnable poller = new Runnable() {
         @Override public void run() {
             WebView target = webView;
             if (target == null || requestedUrl.isEmpty()) return;
             final long generation = loadGeneration.get();
+            if (!pageLoaded && pageStartedAtMs > 0L
+                    && SystemClock.elapsedRealtime() - pageStartedAtMs >= PAGE_LOAD_TIMEOUT_MS) {
+                fail("Browser page load timed out");
+                return;
+            }
             try {
                 target.evaluateJavascript(MEDIA_STATE_SCRIPT,
                         value -> acceptMediaState(generation, value));
@@ -101,6 +112,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         if (view == null) throw new IllegalArgumentException("WebView is null");
         main.post(() -> {
             webView = view;
+            lastAppliedMediaCount = -1;
             configure(view, chromeClient);
             String url = requestedUrl;
             if (!url.isEmpty() && !url.equals(view.getUrl())) {
@@ -162,8 +174,12 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
                                                 android.graphics.Bitmap favicon) {
                 if (url == null || "about:blank".equalsIgnoreCase(url)) return;
                 pageLoaded = false;
+                pageStartedAtMs = SystemClock.elapsedRealtime();
                 pageFinishedAtMs = 0L;
                 autoplayAttempted = false;
+                lastAppliedMediaCount = -1;
+                lastPositionProgressAtMs = 0L;
+                lastObservedPositionMs = -1L;
                 positionMs = 0L;
                 durationMs = -1L;
                 playing = false;
@@ -213,7 +229,11 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     @Override public void setListener(Listener listener) {
         this.listener = listener;
-        publish(state, null);
+        if (listener != null) {
+            State current = state;
+            String error = current == State.ERROR ? lastError : null;
+            dispatch(listener, current, error);
+        }
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
@@ -223,8 +243,12 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         this.autoplay = autoplay;
         this.pendingStartMs = Math.max(0L, startPositionMs);
         this.pageLoaded = false;
+        this.pageStartedAtMs = SystemClock.elapsedRealtime();
         this.pageFinishedAtMs = 0L;
         this.autoplayAttempted = false;
+        this.lastAppliedMediaCount = -1;
+        this.lastPositionProgressAtMs = 0L;
+        this.lastObservedPositionMs = -1L;
         this.positionMs = this.pendingStartMs;
         this.durationMs = -1L;
         this.playing = false;
@@ -281,6 +305,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     @Override public void play() {
         autoplay = true;
+        autoplayAttempted = true;
         runOnView(this::playScript);
     }
 
@@ -293,6 +318,11 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         loadGeneration.incrementAndGet();
         requestedUrl = "";
         pageLoaded = false;
+        pageStartedAtMs = 0L;
+        pendingStartMs = 0L;
+        lastAppliedMediaCount = -1;
+        lastPositionProgressAtMs = 0L;
+        lastObservedPositionMs = -1L;
         positionMs = Math.max(0L, positionMs);
         playing = false;
         main.removeCallbacks(poller);
@@ -376,31 +406,67 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
             }
             playing = count > 0 && !paused && !ended;
 
+            WebView target = webView;
+            if (count > 0 && count != lastAppliedMediaCount) {
+                // Controls can arrive before the first <video>/<audio> is created.
+                // Re-apply stored Cast settings whenever the page creates a new set.
+                lastAppliedMediaCount = count;
+                if (target != null) {
+                    evaluateMedia(target, "v.volume=" + formatNumber(volume)
+                            + ";v.muted=" + muted
+                            + ";v.playbackRate=" + formatNumber(playbackRate) + ";");
+                }
+            }
+
             if (ended) {
+                playing = false;
                 publish(State.ENDED, null);
             } else if (count > 0 && readyState >= 2) {
-                if (pendingStartMs > 0L) {
+                if (pendingStartMs > 0L && target != null) {
                     long start = pendingStartMs;
                     pendingStartMs = 0L;
-                    evaluateMedia(webView, "v.currentTime="
-                            + String.format(java.util.Locale.US, "%.3f", start / 1000.0d) + ";");
+                    evaluateMedia(target, "v.currentTime="
+                            + formatNumber(start / 1000.0d) + ";");
                 }
                 if (autoplay && !autoplayAttempted && paused) {
                     autoplayAttempted = true;
                     runOnView(this::playScript);
                 }
-                publish(State.READY, null);
+
+                long now = SystemClock.elapsedRealtime();
+                if (playing) {
+                    if (lastObservedPositionMs < 0L
+                            || positionMs > lastObservedPositionMs + 250L) {
+                        lastObservedPositionMs = positionMs;
+                        lastPositionProgressAtMs = now;
+                    } else if (lastPositionProgressAtMs == 0L) {
+                        lastPositionProgressAtMs = now;
+                    } else if (now - lastPositionProgressAtMs >= PLAYBACK_STALL_TIMEOUT_MS) {
+                        fail("Browser media playback stalled");
+                        return;
+                    }
+                    publish(State.READY, null);
+                } else {
+                    lastObservedPositionMs = positionMs;
+                    lastPositionProgressAtMs = 0L;
+                    publish(State.PAUSED, null);
+                }
             } else if (count > 0) {
                 publish(State.BUFFERING, null);
             } else if (pageLoaded
                     && SystemClock.elapsedRealtime() - pageFinishedAtMs >= 1800L) {
-                // Some sites keep their player in a cross-origin iframe. The page
-                // is usable even though Chromium's same-origin policy hides its DOM.
-                publish(State.READY, null);
+                // The site may keep its player in a cross-origin iframe. Chromium
+                // can still play it, but same-origin policy prevents inspecting it.
+                publish(autoplay ? State.READY : State.PAUSED, null);
             }
         } catch (Exception error) {
             Log.w(TAG, "Could not parse WebView media state", error);
         }
+    }
+
+    private static String formatNumber(double value) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) return "0";
+        return String.format(java.util.Locale.US, "%.3f", value);
     }
 
     private void fail(String message) {
@@ -410,13 +476,19 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     }
 
     private void publish(State next, String error) {
+        String normalizedError = error == null ? "" : error;
+        if (state == next && normalizedError.equals(lastPublishedError)) return;
         state = next;
+        lastPublishedError = normalizedError;
         Listener current = listener;
-        if (current == null) return;
+        if (current != null) dispatch(current, next, error);
+    }
+
+    private void dispatch(Listener target, State next, String error) {
         try {
             callbacks.execute(() -> {
                 Listener latest = listener;
-                if (latest != null) latest.onStateChanged(next, error);
+                if (latest == target) latest.onStateChanged(next, error);
             });
         } catch (RejectedExecutionException ignored) { }
     }

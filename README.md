@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.7.0)
+## Current implementation (0.7.1)
 
 | Component | Current implementation |
 |---|---|
@@ -14,13 +14,21 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | Cast discovery | Android NSD base registration plus the four reference subtype PTR advertisements and wildcard replies to any valid _googlecast._tcp subtype browse; full Cast TXT identity |
 | Cast session routing | Bootstrap receiver ID and per-app transport ID routing |
 | Cast control | Heartbeat, connection, receiver status, launch/stop and media namespace; valid unknown app IDs use the generic `CrKey` fallback |
-| Playback | Hybrid Media3 + browser backend: Media3 for direct media, WebView for HTML/JavaScript players, MSE and blob-backed page playback |
+| Playback | Hybrid Media3 + browser backend: Media3 for direct media, WebView for HTML/JavaScript players, MSE and blob-backed page playback; unified Cast state reports PAUSED accurately |
 | YouTube DIAL | SSDP discovery and HTTP lifecycle on TCP/8008; forwards the complete DIAL payload and `additionalDataUrl` into an embedded YouTube TV WebView |
 | Runtime | Independent Cast / YouTube DIAL switches, foreground service, overlay-permission request and rediscovery after network-interface changes |
 | Port recovery | On bind conflicts, optional root-assisted release of TCP/8008, TCP/8009 or UDP/1900 owners limited to third-party app processes |
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.7.1
+
+- Made the browser backend injectable through the protocol-neutral playback contract so routing and state transitions can be unit-tested without Android WebView.
+- Added explicit PAUSED reporting for Media3 and browser media, including initial loads requested with autoplay disabled.
+- Re-applies volume, mute and playback-rate settings when HTML pages create or replace media elements; prevents stale WebView callbacks from accessing a detached view.
+- Deduplicates repeated browser state callbacks, reports prolonged page-load/playback stalls, and lets the TV Back key leave HTML fullscreen before ending the Cast session.
+- Added regression coverage for JavaScript-only HTML routing and Cast PAUSED status.
 
 ## 0.7.0
 

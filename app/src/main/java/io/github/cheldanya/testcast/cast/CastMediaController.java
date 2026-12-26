@@ -362,6 +362,16 @@ public final class CastMediaController implements PlaybackEngine.Listener {
                     output.add(Outbound.everyone(status(0, true)));
                 }
                 break;
+            case PAUSED:
+                boolean wasPreparedBeforePause = prepared;
+                boolean wasPaused = state == State.PAUSED;
+                prepared = true;
+                state = State.PAUSED;
+                if (!wasPreparedBeforePause && pendingStartMs > 0L) attemptInitialSeek();
+                if (emitStateEvents && (!wasPreparedBeforePause || !wasPaused)) {
+                    output.add(Outbound.everyone(status(0, true)));
+                }
+                break;
             case BUFFERING:
                 if (state != State.BUFFERING) {
                     state = State.BUFFERING;

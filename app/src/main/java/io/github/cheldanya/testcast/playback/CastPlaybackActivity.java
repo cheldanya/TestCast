@@ -146,7 +146,8 @@ public final class CastPlaybackActivity extends ComponentActivity {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
-                closePlaybackTask();
+                if (browserFullscreenView != null) hideBrowserFullscreen();
+                else closePlaybackTask();
             }
         });
         current = this;
@@ -414,11 +415,13 @@ public final class CastPlaybackActivity extends ComponentActivity {
     }
 
     private void detachBrowser() {
-        if (browserView != null && hybridPlayback != null) {
-            hybridPlayback.getBrowserBackend().detach(browserView);
+        if (browserFullscreenView != null) hideBrowserFullscreen();
+        if (browserView != null) {
+            WebViewPlaybackEngine browserBackend = hybridPlayback == null
+                    ? null : hybridPlayback.getBrowserBackend();
+            if (browserBackend != null) browserBackend.detach(browserView);
             browserView.setVisibility(View.GONE);
         }
-        if (browserFullscreenView != null) hideBrowserFullscreen();
     }
 
     private void detachPlayer() {

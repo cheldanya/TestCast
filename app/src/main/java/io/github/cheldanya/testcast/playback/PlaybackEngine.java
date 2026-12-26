@@ -12,6 +12,7 @@ public interface PlaybackEngine {
         IDLE,
         BUFFERING,
         READY,
+        PAUSED,
         ENDED,
         ERROR
     }
