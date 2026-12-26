@@ -30,8 +30,10 @@ import io.github.cheldanya.testcast.cast.CastSessionRouter;
 import io.github.cheldanya.testcast.dial.YouTubeDialServer;
 import io.github.cheldanya.testcast.playback.Media3PlaybackEngine;
 import io.github.cheldanya.testcast.playback.PlaybackEngine;
+import androidx.media3.common.util.UnstableApi;
 
 /** Owns playback and independently managed Cast / YouTube DIAL services. */
+@UnstableApi
 public final class ReceiverService extends Service {
     private static final String TAG = "TestCast/Service";
     public static final String ACTION_START = "io.github.cheldanya.testcast.action.START";
@@ -117,7 +119,7 @@ public final class ReceiverService extends Service {
         applyConfiguration();
 
         if (!runtimeStarted) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopForeground(true);
             stopSelf(startId);
             return START_NOT_STICKY;
         }
@@ -327,7 +329,7 @@ public final class ReceiverService extends Service {
         } else {
             releaseMulticastLock();
             runtimeMessage = "Оба приёмника выключены";
-            stopForeground(STOP_FOREGROUND_REMOVE);
+            stopForeground(true);
         }
 
         Log.i(TAG, runtimeMessage.replace("\n", " | "));
