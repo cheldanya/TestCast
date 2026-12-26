@@ -42,6 +42,7 @@ final class WebMediaResolver {
 
     private static final class Candidates {
         String mediaUrl = "";
+        String mediaMimeType = "";
         String iframeUrl = "";
     }
 
@@ -119,7 +120,7 @@ final class WebMediaResolver {
 
                 Candidates candidates = extractCandidates(body, URI.create(finalUrl));
                 if (!candidates.mediaUrl.isEmpty()) {
-                    String mime = MediaUrl.playbackMimeType(candidates.mediaUrl, "");
+                    String mime = candidates.mediaMimeType;
                     return new Result(candidates.mediaUrl, mime,
                             safeReferer(finalUrl, candidates.mediaUrl));
                 }
@@ -150,6 +151,7 @@ final class WebMediaResolver {
 
         Matcher tags = TAG_PATTERN.matcher(html);
         String unknownMediaCandidate = "";
+        String unknownMediaMimeType = "";
         while (tags.find()) {
             String tag = tags.group(1).toLowerCase(Locale.US);
             String attributes = tags.group(2);
@@ -186,18 +188,27 @@ final class WebMediaResolver {
 
             if ("iframe".equals(tag)) {
                 if (recognizedMedia) {
-                    if (result.mediaUrl.isEmpty()) result.mediaUrl = resolved;
+                    if (result.mediaUrl.isEmpty()) {
+                        result.mediaUrl = resolved;
+                        result.mediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
+                    }
                 } else if (result.iframeUrl.isEmpty()) {
                     result.iframeUrl = resolved;
                 }
             } else {
-                if (recognizedMedia && result.mediaUrl.isEmpty()) result.mediaUrl = resolved;
-                else if (unknownMediaCandidate.isEmpty()) unknownMediaCandidate = resolved;
+                if (recognizedMedia && result.mediaUrl.isEmpty()) {
+                    result.mediaUrl = resolved;
+                    result.mediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
+                } else if (unknownMediaCandidate.isEmpty()) {
+                    unknownMediaCandidate = resolved;
+                    unknownMediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
+                }
             }
         }
 
         if (result.mediaUrl.isEmpty() && !unknownMediaCandidate.isEmpty()) {
             result.mediaUrl = unknownMediaCandidate;
+            result.mediaMimeType = unknownMediaMimeType;
         }
         return result;
     }
