@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.6.6)
+## Current implementation (0.6.7)
 
 | Component | Current implementation |
 |---|---|
@@ -18,12 +18,14 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | YouTube DIAL | SSDP discovery and HTTP lifecycle on TCP/8008; forwards the complete DIAL payload and `additionalDataUrl` into an embedded YouTube TV WebView |
 | Runtime | Independent Cast / YouTube DIAL switches, foreground service, overlay-permission request and rediscovery after network-interface changes |
 | Port recovery | On bind conflicts, optional root-assisted release of TCP/8008, TCP/8009 or UDP/1900 owners limited to third-party app processes |
-| UI | Material 3 Android TV dashboard, minimalist graphite/navy + cyan Leanback banner, matching adaptive Cast/play icon |
+| UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
 
-## 0.6.6
+## 0.6.7
 
+- Made Cast STOP/CLOSE and sender socket-close handling owner-aware, including senders whose app-launch ID differs from the media transport sender; stale sockets can no longer close a replacement connection.
+- Added editable SVG source masters for the launcher icon and Android TV banner, with native Android VectorDrawable resources used by the launcher.
 - Reworked the Android TV banner into a clean 16:9 graphite/navy composition with a cyan Cast/play mark and a restrained TestCast wordmark; removed the superseded brass-accent artwork.
 - Kept the adaptive launcher icon aligned with the same screen/play/Cast identity.
 - Set the Material theme accent to cool blue at theme creation so permission-dialog actions do not flash the platform's default tint before styling.
