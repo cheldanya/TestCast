@@ -17,8 +17,13 @@ public final class CastServerAppAvailabilityTest {
     public void youtubeApplicationsAreHandledByDialInsteadOfCast() {
         assertFalse(CastServer.isSupportedApp("YouTube"));
         assertFalse(CastServer.isSupportedApp("233637DE"));
-        assertFalse(CastServer.isSupportedApp("07A4434E"));
+        assertTrue(CastServer.isSupportedApp("07A4434E"));
         assertFalse(CastServer.isSupportedApp("CFE7FEDA"));
+    }
+
+    @Test
+    public void webVideoCasterApplicationUsesGenericReceiverFallback() {
+        assertTrue(CastServer.isSupportedApp("B79F1B0A"));
     }
 
     @Test
