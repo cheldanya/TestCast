@@ -283,7 +283,7 @@ public class CastMediaControllerTest {
     }
 
     @Test
-    public void closingRemoteCastSessionNotifiesPlaybackSurface() throws Exception {
+    public void closingRemoteCastSessionReturnsFinalIdleStatusToConnectedSender() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
         int[] closeRequests = {0};
@@ -295,11 +295,20 @@ public class CastMediaControllerTest {
         router.onEnvelope(new JSONObject().put("namespace", CastMediaController.MEDIA_NAMESPACE)
                 .put("senderId", "phone-a").put("data", load).toString());
 
-        router.closeSession();
+        List<String> closed = router.closeSession();
 
         assertFalse(controller.isActive());
         assertFalse(player.playing);
         assertEquals(1, closeRequests[0]);
+        assertEquals(1, closed.size());
+        JSONObject envelope = new JSONObject(closed.get(0));
+        assertEquals("phone-a", envelope.getString("senderId"));
+        JSONObject mediaStatus = new JSONObject(envelope.getString("data"));
+        assertEquals("MEDIA_STATUS", mediaStatus.getString("type"));
+        JSONObject entry = mediaStatus.getJSONArray("status").getJSONObject(0);
+        assertEquals("IDLE", entry.getString("playerState"));
+        assertEquals("CANCELLED", entry.getString("idleReason"));
+        assertTrue(entry.has("mediaSessionId"));
     }
 
     @Test
