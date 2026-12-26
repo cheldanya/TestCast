@@ -365,6 +365,26 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void mediaStatusPollIsAnsweredWhileNoSessionIsActive() throws Exception {
+        CastSessionRouter router = new CastSessionRouter(
+                new CastMediaController(new FakePlayback()));
+
+        List<String> responses = router.onEnvelope(new JSONObject()
+                .put("namespace", CastMediaController.MEDIA_NAMESPACE)
+                .put("senderId", "phone-idle")
+                .put("data", new JSONObject().put("type", "GET_STATUS")
+                        .put("requestId", 501).toString()).toString());
+
+        assertEquals(1, responses.size());
+        JSONObject envelope = new JSONObject(responses.get(0));
+        assertEquals("phone-idle", envelope.getString("senderId"));
+        JSONObject reply = new JSONObject(envelope.getString("data"));
+        assertEquals("MEDIA_STATUS", reply.getString("type"));
+        assertEquals(501, reply.getInt("requestId"));
+        assertEquals(0, reply.getJSONArray("status").length());
+    }
+
+    @Test
     public void routerFansOutStatusOnlyToConnectedSenders() throws Exception {
         FakePlayback player = new FakePlayback();
         CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
