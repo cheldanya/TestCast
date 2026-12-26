@@ -73,7 +73,7 @@ public class CastMediaControllerTest {
         assertFalse(controller.isActiveSessionSender("phone-b"));
         assertFalse(controller.isActiveSessionSender(""));
 
-        controller.handle("phone-a", "{\\\"type\\":\\\"STOP\\",\\\"requestId\\":11}");
+        controller.handle("phone-a", "{\"type\":\"STOP\",\"requestId\":11}");
         assertFalse(controller.isActiveSessionSender("phone-a"));
     }
 
