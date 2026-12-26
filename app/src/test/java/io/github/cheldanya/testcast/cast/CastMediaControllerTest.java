@@ -96,6 +96,28 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void acknowledgesQueueAndTrackInfoRequestsFromCastSenders() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        controller.handle("sender-queue", loadRequest());
+
+        List<CastMediaController.Outbound> queue = controller.handle("sender-queue",
+                new JSONObject().put("type", "QUEUE_GET_ITEM_IDS")
+                        .put("requestId", 81).toString());
+        JSONObject queueReply = new JSONObject(queue.get(0).payload);
+        assertEquals("QUEUE_IDS", queueReply.getString("type"));
+        assertEquals(81, queueReply.getInt("requestId"));
+        assertEquals(0, queueReply.getJSONArray("itemIds").length());
+
+        List<CastMediaController.Outbound> tracks = controller.handle("sender-queue",
+                new JSONObject().put("type", "EDIT_TRACKS_INFO")
+                        .put("requestId", 82).toString());
+        JSONObject tracksReply = new JSONObject(tracks.get(0).payload);
+        assertEquals("MEDIA_STATUS", tracksReply.getString("type"));
+        assertEquals(82, tracksReply.getInt("requestId"));
+    }
+
+    @Test
     public void bufferingLoadFailsAtTwentySecondsNotBefore() throws Exception {
         FakePlayback player = new FakePlayback();
         long[] now = {1_000L};
