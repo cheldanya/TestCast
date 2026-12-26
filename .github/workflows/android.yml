@@ -32,6 +32,14 @@ jobs:
         run: gradle test
       - name: Run Android lint
         run: gradle lintDebug
+      - name: Upload Android lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 7
       - name: Assemble debug APK
         run: gradle assembleDebug
       - name: Write APK SHA-256
