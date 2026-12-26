@@ -98,6 +98,11 @@ public final class DiagnosticFileLogger {
             catch(InterruptedException interrupted){Thread.currentThread().interrupt();break;}
         }
         append(file,"[DiagnosticFileLogger] capture stopped");
+        synchronized(lock){
+            if(thread==Thread.currentThread())thread=null;
+            // A rapid off/on toggle can arrive while the old logcat process is exiting.
+            if(enabled)startLocked();
+        }
     }
     private static boolean belongsToPid(String line,String pid){
         String[] parts=line.trim().split("\\s+",5);
