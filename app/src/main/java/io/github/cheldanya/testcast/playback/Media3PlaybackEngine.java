@@ -393,11 +393,18 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         try {
             postOnPlayerThread(() -> {
                 if (generation != loadGeneration.get()) return;
-                cachedPositionMs = Math.max(0L, startPositionMs);
-                cachedDurationMs = -1L;
-                player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
-                player.setPlayWhenReady(autoplay);
-                player.prepare();
+                try {
+                    cachedPositionMs = Math.max(0L, startPositionMs);
+                    cachedDurationMs = -1L;
+                    player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
+                    player.setPlayWhenReady(autoplay);
+                    player.prepare();
+                } catch (RuntimeException error) {
+                    lastError = "Media3 could not load resolved media: "
+                            + String.valueOf(error.getMessage());
+                    Log.e(TAG, lastError, error);
+                    publishState(lastError);
+                }
             });
         } catch (RuntimeException error) {
             lastError = "Media3 could not load resolved media: " + String.valueOf(error.getMessage());
