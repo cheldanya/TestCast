@@ -154,15 +154,21 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return "";
     }
 
+    private static boolean containsYouTubePage(JSONObject media) {
+        if (media == null) return false;
+        String[] fields = {"contentUrl", "contentId", "entity"};
+        for (String field : fields) {
+            String candidate = media.optString(field, "").trim();
+            if (MediaUrl.isYouTubePage(MediaUrl.first(candidate))) return true;
+        }
+        return false;
+    }
+
     private void load(String senderId, int requestId, JSONObject request, List<Outbound> output) {
         JSONObject requestedMedia = request.optJSONObject("media");
         String contentId = requestedMedia == null ? "" : resolvePlayableUrl(requestedMedia);
         if (contentId.isEmpty()) {
             output.add(Outbound.to(senderId, invalidRequest(requestId)));
-            return;
-        }
-        if (MediaUrl.isYouTubePage(contentId)) {
-            output.add(Outbound.to(senderId, loadFailed(requestId, "YOUTUBE_USES_DIAL")));
             return;
         }
 
