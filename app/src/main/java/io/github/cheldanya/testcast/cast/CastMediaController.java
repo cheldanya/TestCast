@@ -128,8 +128,14 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             case "SET_PLAYBACK_RATE":
                 setPlaybackRate(senderId, requestId, request, output);
                 break;
+            case "QUEUE_GET_ITEM_IDS":
+                output.add(Outbound.to(senderId, queueIds(requestId)));
+                break;
             case "EDIT_TRACKS_INFO":
-                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                // Track selection is currently receiver-managed. Acknowledge the
+                // request with the current media state instead of rejecting the
+                // sender's otherwise valid playback session.
+                output.add(Outbound.to(senderId, status(requestId, active)));
                 break;
             default:
                 output.add(Outbound.to(senderId, invalidRequest(requestId)));
@@ -592,6 +598,16 @@ public final class CastMediaController implements PlaybackEngine.Listener {
 
     private static double round3(double value) {
         return Math.round(value * 1000.0d) / 1000.0d;
+    }
+
+    private static String queueIds(int requestId) {
+        try {
+            return new JSONObject().put("type", "QUEUE_IDS")
+                    .put("requestId", requestId)
+                    .put("itemIds", new JSONArray()).toString();
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static String invalidRequest(int requestId) {
