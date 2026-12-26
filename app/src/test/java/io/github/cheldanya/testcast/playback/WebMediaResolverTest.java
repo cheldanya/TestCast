@@ -24,6 +24,22 @@ public final class WebMediaResolverTest {
     }
 
     @Test
+    public void stripsPathAndQueryWhenRefererCrossesOrigin() {
+        assertEquals("https://site.example/",
+                WebMediaResolver.safeReferer(
+                        "https://site.example/watch?token=secret",
+                        "https://cdn.example/video.mp4"));
+    }
+
+    @Test
+    public void preservesFullRefererOnSameOrigin() {
+        assertEquals("https://site.example/watch?token=secret",
+                WebMediaResolver.safeReferer(
+                        "https://site.example/watch?token=secret",
+                        "https://site.example/video.mp4"));
+    }
+
+    @Test
     public void prefersDirectStreamOverIframe() {
         String html = "<html><iframe src='/embed'></iframe>"
                 + "<video src='https://cdn.example/live.m3u8'></video></html>";
