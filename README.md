@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.7.7)
+## Current implementation (0.7.8)
 
 | Component | Current implementation |
 |---|---|
@@ -21,6 +21,11 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.7.8
+
+- Make playback position/duration snapshots non-blocking for Cast status polling. The session router no longer waits synchronously for ExoPlayer's main looper while holding its routing lock; cached snapshots refresh on the player looper once per second and reset on new media/STOP.
+- Refresh the launcher icon with a cleaner TV-screen/play mark and a restrained cyan/gold accent.
 
 ## 0.7.7
 
