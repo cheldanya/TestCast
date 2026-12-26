@@ -25,8 +25,8 @@ final class WebMediaResolver {
     private static final int MAX_IFRAME_DEPTH = 2;
     private static final Pattern TAG_PATTERN = Pattern.compile(
             "(?is)<(video|source|iframe)\\b([^>]*)>");
-    private static final Pattern SRC_PATTERN = Pattern.compile(
-            "(?is)\\b(?:src|data-src)\\s*=\\s*(['\"])(.*?)\\1");
+    private static final Pattern ATTRIBUTE_PATTERN = Pattern.compile(
+            "(?is)\\b([a-z_:][-a-z0-9_:.]*)\\s*=\\s*(?:\\\"([^\\\"]*)\\\"|'([^']*)'|([^\\s>]+))");
 
     static final class Result {
         final String url;
@@ -153,17 +153,31 @@ final class WebMediaResolver {
         while (tags.find()) {
             String tag = tags.group(1).toLowerCase(Locale.US);
             String attributes = tags.group(2);
-            Matcher src = SRC_PATTERN.matcher(attributes);
+            Matcher attrs = ATTRIBUTE_PATTERN.matcher(attributes);
             String raw = "";
-            while (src.find()) {
-                raw = src.group(2);
-                if (raw != null && !raw.trim().isEmpty()) break;
+            String declaredType = "";
+            while (attrs.find()) {
+                String name = attrs.group(1).toLowerCase(Locale.US);
+                String value = attrs.group(2) != null ? attrs.group(2)
+                        : attrs.group(3) != null ? attrs.group(3) : attrs.group(4);
+                if (value == null || value.trim().isEmpty()) continue;
+                if ("type".equals(name)) declaredType = value.trim();
+                if (("src".equals(name) || "data-src".equals(name)
+                        || "data-file".equals(name) || "data-hls".equals(name)
+                        || "data-video".equals(name)) && raw.isEmpty()) {
+                    raw = value.trim();
+                } else if ("srcset".equals(name) && raw.isEmpty()) {
+                    // For video sources, the first srcset candidate is the safest
+                    // deterministic fallback when no explicit src is present.
+                    String firstCandidate = value.trim().split("\\s*,\\s*", 2)[0];
+                    raw = firstCandidate.split("\\s+", 2)[0];
+                }
             }
             if (raw == null || raw.trim().isEmpty()) continue;
 
             String resolved = resolveUrl(baseUri, decodeHtml(raw.trim()));
             if (resolved.isEmpty()) continue;
-            MediaUrl.Handler kind = MediaUrl.handler(resolved, "");
+            MediaUrl.Handler kind = MediaUrl.handler(resolved, declaredType);
             boolean recognizedMedia = kind == MediaUrl.Handler.HLS
                     || kind == MediaUrl.Handler.DASH
                     || kind == MediaUrl.Handler.SMOOTH_STREAMING
