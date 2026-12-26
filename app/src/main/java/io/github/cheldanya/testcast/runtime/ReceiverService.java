@@ -163,7 +163,10 @@ public final class ReceiverService extends Service {
 
     /** Stops playback when the viewer closes the full-screen video surface. */
     public synchronized void stopPlaybackFromUi() {
-        if (sessionRouter != null) sessionRouter.closeSession();
+        // The TV Back/close action must reach the phone before the playback engine
+        // is stopped and the last Cast media status can no longer be sampled.
+        if (castServer != null) castServer.closePlaybackSessionFromReceiver();
+        else if (sessionRouter != null) sessionRouter.closeSession();
         if (playback != null) playback.stop();
         refreshRuntimeMessage();
     }
