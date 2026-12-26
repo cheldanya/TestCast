@@ -89,6 +89,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     private float volume = 1.0f;
     private boolean muted;
     private State lastState = State.IDLE;
+    // Cast status polling must never synchronously wait for ExoPlayer's main looper.
+    // The router holds its session lock while building MEDIA_STATUS responses.
+    private volatile long cachedPositionMs;
+    private volatile long cachedDurationMs = -1L;
+    private volatile boolean released;
+    private final Runnable snapshotRunnable = this::samplePlaybackSnapshot;
 
     public Media3PlaybackEngine(Context context) {
         playerHandler = new Handler(Looper.getMainLooper());
@@ -233,6 +239,19 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 publishState(lastError);
             }
         });
+        playerHandler.post(snapshotRunnable);
+    }
+
+    private void samplePlaybackSnapshot() {
+        if (released) return;
+        try {
+            cachedPositionMs = Math.max(0L, player.getCurrentPosition());
+            long duration = player.getDuration();
+            cachedDurationMs = duration == C.TIME_UNSET ? -1L : Math.max(0L, duration);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not refresh non-blocking playback snapshot", error);
+        }
+        if (!released) playerHandler.postDelayed(snapshotRunnable, 1_000L);
     }
 
     public void setHtmlFallbackListener(HtmlFallbackListener listener) {
@@ -430,15 +449,12 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public long getPositionMs() {
-        return runOnPlayerThread(() -> Math.max(0L, player.getCurrentPosition()));
+        return Math.max(0L, cachedPositionMs);
     }
 
     @Override
     public long getDurationMs() {
-        return runOnPlayerThread(() -> {
-            long duration = player.getDuration();
-            return duration == C.TIME_UNSET ? -1L : Math.max(0L, duration);
-        });
+        return cachedDurationMs;
     }
 
     @Override
@@ -470,6 +486,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public void release() {
+        released = true;
+        playerHandler.removeCallbacks(snapshotRunnable);
         listener = null;
         htmlFallbackListener = null;
         loadGeneration.incrementAndGet();
