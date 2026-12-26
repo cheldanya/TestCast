@@ -104,7 +104,9 @@ public final class CastServer {
                 media.optString("entity", "")
         };
         for (String candidate : youtubeCandidates) {
-            if (MediaUrl.isYouTubePage(MediaUrl.first(candidate))) return false;
+            for (String url : MediaUrl.all(candidate)) {
+                if (MediaUrl.isYouTubePage(url)) return false;
+            }
         }
         String[] candidates = {
                 media.optString("contentUrl", ""),
