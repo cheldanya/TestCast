@@ -80,6 +80,9 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     private volatile String playbackReferer = "";
     private volatile Map<String, String> playbackHeaders = Collections.emptyMap();
     private volatile String playbackOriginHost = "";
+    private volatile String playbackOriginScheme = "";
+    private volatile int playbackOriginPort = -1;
+    private volatile String playbackCookieScopeUrl = "";
     // Do not call into CastSessionRouter synchronously from ExoPlayer's application looper.
     private final ExecutorService callbackExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "TestCast-Media3-Callbacks");
@@ -163,17 +166,19 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .addNetworkInterceptor(chain -> {
                     Request original = chain.request();
                     Request.Builder requestBuilder = original.newBuilder();
-                    boolean sameOriginHost = playbackOriginHost.isEmpty()
-                            || playbackOriginHost.equalsIgnoreCase(original.url().host());
+                    boolean sameOrigin = isPlaybackOrigin(original.url());
+                    boolean sameCookieScope = isCookieScope(original.url());
                     for (Map.Entry<String, String> header : playbackHeaders.entrySet()) {
                         String name = header.getKey();
-                        boolean sensitive = "Cookie".equalsIgnoreCase(name)
-                                || "Authorization".equalsIgnoreCase(name)
+                        boolean allowed = true;
+                        if ("Cookie".equalsIgnoreCase(name)) {
+                            allowed = sameCookieScope;
+                        } else if ("Authorization".equalsIgnoreCase(name)
                                 || "Origin".equalsIgnoreCase(name)
-                                || "Referer".equalsIgnoreCase(name);
-                        if (!sensitive || sameOriginHost) {
-                            requestBuilder.header(name, header.getValue());
+                                || "Referer".equalsIgnoreCase(name)) {
+                            allowed = sameOrigin;
                         }
+                        if (allowed) requestBuilder.header(name, header.getValue());
                     }
                     return chain.proceed(requestBuilder.build());
                 })
@@ -293,12 +298,19 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
-        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap());
+        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap(), "", url);
     }
 
     @Override
     public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
                      Map<String, String> requestHeaders) {
+        load(url, mimeType, startPositionMs, autoplay, requestHeaders, "", url);
+    }
+
+    @Override
+    public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                     Map<String, String> requestHeaders, String fallbackPageUrl,
+                     String cookieScopeUrl) {
         if (url == null || url.trim().isEmpty()) {
             throw new IllegalArgumentException("Media URL is empty");
         }
@@ -307,22 +319,40 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         MediaUrl.Handler handler = MediaUrl.handler(requestedUrl, mimeType);
         long generation = loadGeneration.incrementAndGet();
         lastError = "";
-        playbackReferer = "";
         playbackHeaders = requestHeaders == null || requestHeaders.isEmpty()
                 ? Collections.emptyMap()
                 : Collections.unmodifiableMap(new LinkedHashMap<>(requestHeaders));
 
+        String explicitReferer = headerValue(playbackHeaders, "Referer");
+        String safePageUrl = validHttpUrl(fallbackPageUrl);
+        playbackReferer = validHttpUrl(explicitReferer);
+        if (playbackReferer.isEmpty()) playbackReferer = safePageUrl;
+        playbackCookieScopeUrl = validHttpUrl(cookieScopeUrl);
+        if (playbackCookieScopeUrl.isEmpty()) {
+            playbackCookieScopeUrl = safePageUrl.isEmpty() ? requestedUrl : safePageUrl;
+        }
+
+        HttpUrl origin = HttpUrl.parse(requestedUrl);
+        playbackOriginScheme = origin == null ? "" : origin.scheme();
+        playbackOriginHost = origin == null ? "" : origin.host();
+        playbackOriginPort = origin == null ? -1 : origin.port();
+        String effectiveUserAgent = headerValue(playbackHeaders, "User-Agent");
+        if (effectiveUserAgent.isEmpty()) effectiveUserAgent = playbackUserAgent;
+
         Uri uri = Uri.parse(requestedUrl);
-        playbackOriginHost = uri.getHost() == null ? "" : uri.getHost();
         Log.i(TAG, "LOAD handler=" + handler
                 + " uri=" + uri.getScheme() + "://" + uri.getHost()
                 + " declaredMime=" + String.valueOf(mimeType)
                 + " startMs=" + startPositionMs + " autoplay=" + autoplay
-                + " customHeaderNames=" + playbackHeaders.keySet());
+                + " customHeaderNames=" + playbackHeaders.keySet()
+                + " senderUserAgent=" + !headerValue(playbackHeaders, "User-Agent").isEmpty()
+                + " senderCookie=" + !headerValue(playbackHeaders, "Cookie").isEmpty()
+                + " refererHost=" + safeHost(playbackReferer)
+                + " cookieScopeHost=" + safeHost(playbackCookieScopeUrl));
 
         if (handler == MediaUrl.Handler.WEB_PAGE || handler == MediaUrl.Handler.UNKNOWN) {
             // Resolve extensionless URLs and static HTML/iframe wrappers away from
-            // the player looper. Ordinary media is returned unchanged after sniffing.
+            // the player looper. Preserve the sender's browser context for the first request.
             postOnPlayerThread(() -> {
                 player.stop();
                 player.clearMediaItems();
@@ -336,7 +366,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                                         .callTimeout(10, TimeUnit.SECONDS)
                                         .readTimeout(8, TimeUnit.SECONDS)
                                         .build(),
-                                requestedUrl, playbackUserAgent);
+                                requestedUrl, effectiveUserAgent, playbackReferer);
                         if (generation != loadGeneration.get()) return;
                         Log.i(TAG, "Resolved web/unknown Cast content to "
                                 + MediaUrl.handler(resolved.url, resolved.mimeType)
@@ -357,7 +387,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                             Log.w(TAG, "URL preflight did not identify HTML media; "
                                     + "falling back to Media3 sniffing", error);
                             loadResolved(requestedUrl, mimeType, startPositionMs,
-                                    autoplay, generation, "");
+                                    autoplay, generation, playbackReferer);
                         } else {
                             String message = "HTML/iframe handler: " + error.getClass().getSimpleName()
                                     + ": " + String.valueOf(error.getMessage());
@@ -373,7 +403,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             } catch (RejectedExecutionException shutdown) {
                 if (handler == MediaUrl.Handler.UNKNOWN) {
                     loadResolved(requestedUrl, mimeType, startPositionMs, autoplay,
-                            generation, "");
+                            generation, playbackReferer);
                 } else {
                     lastError = "HTML/iframe resolver is shutting down";
                     publishLoadFailure(lastError);
@@ -382,7 +412,36 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             return;
         }
 
-        loadResolved(requestedUrl, mimeType, startPositionMs, autoplay, generation, "");
+        loadResolved(requestedUrl, mimeType, startPositionMs, autoplay, generation, playbackReferer);
+    }
+
+    private static String headerValue(Map<String, String> headers, String name) {
+        if (headers == null || name == null) return "";
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && name.equalsIgnoreCase(entry.getKey())
+                    && entry.getValue() != null) return entry.getValue().trim();
+        }
+        return "";
+    }
+
+    private static String validHttpUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return "";
+        HttpUrl parsed = HttpUrl.parse(value.trim());
+        return parsed == null ? "" : parsed.toString();
+    }
+
+    private boolean isPlaybackOrigin(HttpUrl url) {
+        return url != null && !playbackOriginHost.isEmpty()
+                && playbackOriginHost.equalsIgnoreCase(url.host())
+                && playbackOriginScheme.equalsIgnoreCase(url.scheme())
+                && playbackOriginPort == url.port();
+    }
+
+    private boolean isCookieScope(HttpUrl url) {
+        if (url == null || playbackCookieScopeUrl.isEmpty()) return false;
+        HttpUrl scope = HttpUrl.parse(playbackCookieScopeUrl);
+        if (scope == null || !scope.host().equalsIgnoreCase(url.host())) return false;
+        return !"https".equalsIgnoreCase(scope.scheme()) || "https".equalsIgnoreCase(url.scheme());
     }
 
     private void loadResolved(String url, String mimeType, long startPositionMs,
@@ -394,7 +453,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         MediaItem.Builder item = new MediaItem.Builder().setUri(uri);
         if (!effectiveMimeType.isEmpty()) item.setMimeType(effectiveMimeType);
 
-        playbackReferer = referer == null ? "" : referer;
+        String resolvedReferer = validHttpUrl(referer);
+        if (!resolvedReferer.isEmpty()) playbackReferer = resolvedReferer;
         try {
             postOnPlayerThread(() -> {
                 if (generation != loadGeneration.get()) return;
@@ -456,6 +516,9 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         playbackReferer = "";
         playbackHeaders = Collections.emptyMap();
         playbackOriginHost = "";
+        playbackOriginScheme = "";
+        playbackOriginPort = -1;
+        playbackCookieScopeUrl = "";
         postOnPlayerThread(() -> {
             player.stop();
             player.clearMediaItems();
@@ -532,6 +595,11 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         loadGeneration.incrementAndGet();
         resolverExecutor.shutdownNow();
         playbackReferer = "";
+        playbackHeaders = Collections.emptyMap();
+        playbackOriginHost = "";
+        playbackOriginScheme = "";
+        playbackOriginPort = -1;
+        playbackCookieScopeUrl = "";
         try {
             runOnPlayerThread(() -> {
                 player.release();
@@ -580,6 +648,16 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                         ? safeHeaderHost(value) : safeHeader(value);
                 result.append(name).append("=").append(safeValue);
             }
+        }
+        String cookie = headers.get("Cookie");
+        if (cookie != null) {
+            if (result.length() > 0) result.append(", ");
+            result.append("Cookie=<present; chars=").append(cookie.length()).append('>');
+        }
+        String authorization = headers.get("Authorization");
+        if (authorization != null) {
+            if (result.length() > 0) result.append(", ");
+            result.append("Authorization=<present>");
         }
         return result.toString();
     }
