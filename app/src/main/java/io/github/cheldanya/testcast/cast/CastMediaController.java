@@ -209,8 +209,11 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             Map<String, String> requestHeaders = extractRequestHeaders(request, media);
             String fallbackPageUrl = extractFallbackPageUrl(
                     request, media, contentId, requestHeaders);
+            // Sender cookies belong to the originating page, not necessarily the CDN URL.
+            // WVC commonly supplies a signed media URL on a different host from Referer/pageUrl.
+            String cookieScopeUrl = isHttpUrl(fallbackPageUrl) ? fallbackPageUrl : contentId;
             player.load(contentId, MediaUrl.playbackMimeType(contentId, declaredMime),
-                    pendingStartMs, autoplay, requestHeaders, fallbackPageUrl, contentId);
+                    pendingStartMs, autoplay, requestHeaders, fallbackPageUrl, cookieScopeUrl);
             output.add(Outbound.to(senderId, status(requestId, true)));
             output.add(Outbound.broadcast(senderId, status(0, true)));
         } catch (RuntimeException failure) {
