@@ -61,6 +61,17 @@ public final class MediaUrlTest {
     }
 
     @Test
+    public void normalizesCommonHlsMimeAliasesToCanonicalPlaylistType() {
+        assertTrue(MediaUrl.isHlsMime("application/vnd.apple.mpegurl"));
+        assertTrue(MediaUrl.isHlsMime("application/x-mpegurl; charset=utf-8"));
+        assertTrue(MediaUrl.isHlsMime("audio/mpegurl"));
+        assertEquals("application/vnd.apple.mpegurl",
+                MediaUrl.playbackMimeType("https://cdn.example/playlist", "application/x-mpegURL"));
+        assertEquals(MediaUrl.Handler.HLS,
+                MediaUrl.handler("https://cdn.example/playlist", "audio/x-mpegurl"));
+    }
+
+    @Test
     public void classifiesMediaAndWebPageHandlers() {
         assertEquals(MediaUrl.Handler.HLS,
                 MediaUrl.handler("https://cdn.example/live.m3u8", ""));
