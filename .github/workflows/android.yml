@@ -3,6 +3,7 @@ name: Android CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,6 +41,48 @@ jobs:
           path: app/build/reports/lint-results-debug.*
           if-no-files-found: warn
           retention-days: 7
+      - name: Configure permanent release signing
+        id: release_signing
+        env:
+          STORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${STORE_B64:-}" ] || [ -z "${STORE_PASSWORD:-}" ] \
+            || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Permanent release signing is not configured; signed main-package APK will be skipped."
+            exit 0
+          fi
+          echo "::add-mask::$STORE_B64"
+          mkdir -p "$RUNNER_TEMP/testcast-signing"
+          printf '%s' "$STORE_B64" | base64 --decode > "$RUNNER_TEMP/testcast-signing/release.p12"
+          chmod 600 "$RUNNER_TEMP/testcast-signing/release.p12"
+          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/testcast-signing/release.p12" >> "$GITHUB_ENV"
+          echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+      - name: Assemble signed 0.9.0 prerelease (main package)
+        if: steps.release_signing.outputs.configured == 'true'
+        run: gradle assembleRelease
+      - name: Write release APK SHA-256
+        if: steps.release_signing.outputs.configured == 'true'
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Upload signed 0.9.0 prerelease
+        if: steps.release_signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-0.9.0-prerelease-main-package
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Assemble debug APK
         run: gradle assembleDebug
       - name: Write APK SHA-256
