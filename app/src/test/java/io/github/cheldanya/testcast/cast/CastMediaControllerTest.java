@@ -95,7 +95,7 @@ public class CastMediaControllerTest {
                 .put("requestId", 74).put("media", media).toString();
         controller.handle("sender-wvc", request);
         assertEquals("https://www.example.org/watch/123", player.fallbackPageUrl);
-        assertEquals("https://cdn.example/video.mp4", player.cookieScopeUrl);
+        assertEquals("https://www.example.org/watch/123", player.cookieScopeUrl);
         assertEquals("https://www.example.org/watch/123", player.loadedHeaders.get("Referer"));
         assertEquals("session=abc; token=xyz", player.loadedHeaders.get("Cookie"));
         assertEquals("Mozilla/5.0 Sender", player.loadedHeaders.get("User-Agent"));
@@ -115,6 +115,7 @@ public class CastMediaControllerTest {
         controller.handle("sender-wvc", new JSONObject().put("type", "LOAD")
                 .put("requestId", 76).put("media", media).toString());
         assertEquals("https://site.example/watch/5", player.fallbackPageUrl);
+        assertEquals("https://site.example/watch/5", player.cookieScopeUrl);
         assertEquals("session=abc", player.loadedHeaders.get("Cookie"));
         assertEquals("https://site.example/watch/5", player.loadedHeaders.get("Referer"));
     }
