@@ -37,8 +37,8 @@ public class CastMediaControllerTest {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
         List<CastMediaController.Outbound> result = controller.handle("sender-yt",
-                "{\\"type\\":\\"LOAD\\",\\"requestId\\":19,\\"media\\":{"
-                        + "\\"contentId\\":\\"https://www.youtube.com/watch?v=abc\\"}}");
+                "{\"type\":\"LOAD\",\"requestId\":19,\"media\":{"
+                        + "\"contentId\":\"https://www.youtube.com/watch?v=abc\"}}");
 
         assertEquals(1, result.size());
         JSONObject response = new JSONObject(result.get(0).payload);
