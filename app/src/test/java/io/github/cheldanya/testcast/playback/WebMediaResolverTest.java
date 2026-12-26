@@ -48,6 +48,49 @@ public final class WebMediaResolverTest {
                         URI.create("https://site.example/watch")));
     }
     @Test
+    public void resolvesOpenGraphVideoMetaTag() {
+        String html = "<html><head>"
+                + "<meta property='og:video' content='https://cdn.example/movie.mp4'>"
+                + "</head></html>";
+        assertEquals("https://cdn.example/movie.mp4",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/watch")));
+    }
+
+    @Test
+    public void resolvesTwitterPlayerStreamUsingItsDeclaredMimeType() {
+        String html = "<html><head>"
+                + "<meta name='twitter:player:stream:content_type' content='video/mp4'>"
+                + "<meta name='twitter:player:stream' content='https://cdn.example/v?id=5'>"
+                + "</head></html>";
+        WebMediaResolver.Result result = WebMediaResolver.findStaticMedia(html,
+                URI.create("https://site.example/watch"));
+        assertEquals("https://cdn.example/v?id=5", result.url);
+        assertEquals("video/mp4", result.mimeType);
+    }
+
+    @Test
+    public void resolvesOpenGraphAudioAndAudioElements() {
+        String meta = "<meta property='og:audio' content='https://cdn.example/podcast.mp3'>";
+        assertEquals("https://cdn.example/podcast.mp3",
+                WebMediaResolver.findStaticMediaUrl(meta,
+                        URI.create("https://site.example/episode")));
+        String element = "<audio><source src='/episode.mp3' type='audio/mpeg'></audio>";
+        assertEquals("https://site.example/episode.mp3",
+                WebMediaResolver.findStaticMediaUrl(element,
+                        URI.create("https://site.example/episode")));
+    }
+
+    @Test
+    public void recognizedOpenGraphStreamBeatsAnEarlierUnknownVideoSource() {
+        String html = "<video><source src='/stream?id=1'></video>"
+                + "<meta property='og:video' content='https://cdn.example/live.m3u8'>";
+        assertEquals("https://cdn.example/live.m3u8",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/watch")));
+    }
+
+    @Test
     public void resolvesUnquotedAndDataFileVideoAttributes() {
         String html = "<video data-file=https://cdn.example/live.m3u8 controls></video>";
         assertEquals("https://cdn.example/live.m3u8",
