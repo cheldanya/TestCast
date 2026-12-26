@@ -104,6 +104,27 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void mediaNamespaceStopStopsPlayerAndClosesPlaybackSurface() throws Exception {
+        FakePlayback player = new FakePlayback();
+        int[] closeRequests = {0};
+        CastSessionRouter router = new CastSessionRouter(
+                new CastMediaController(player), () -> closeRequests[0]++);
+        JSONObject media = new JSONObject().put("contentId", "https://media.example/video.mp4");
+        String load = new JSONObject().put("type", "LOAD")
+                .put("requestId", 45).put("autoplay", true).put("media", media).toString();
+        router.onEnvelope(new JSONObject().put("namespace", CastMediaController.MEDIA_NAMESPACE)
+                .put("senderId", "phone-a").put("data", load).toString());
+
+        String stop = new JSONObject().put("type", "STOP").put("requestId", 46).toString();
+        router.onEnvelope(new JSONObject().put("namespace", CastMediaController.MEDIA_NAMESPACE)
+                .put("senderId", "phone-a").put("data", stop).toString());
+
+        assertFalse(router.isSessionActive());
+        assertFalse(player.playing);
+        assertEquals(1, closeRequests[0]);
+    }
+
+    @Test
     public void closingRemoteCastSessionNotifiesPlaybackSurface() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
