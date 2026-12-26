@@ -256,8 +256,11 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             Object value = source.opt(key);
             String normalized = key.toLowerCase(Locale.US);
             if (isHeaderContainerKey(normalized)) {
-                if (value instanceof JSONObject) copyHeaderObject(target, (JSONObject) value);
-                else if (value instanceof JSONArray) copyHeaderArray(target, (JSONArray) value);
+                copyHeaderContainerValue(target, value);
+            } else if (isDirectHeaderKey(normalized)) {
+                putHeader(target, key, value);
+            } else if ("cookies".equals(normalized)) {
+                copyCookieValue(target, value);
             }
             if (value instanceof JSONObject) {
                 copyHeaderContainers(target, (JSONObject) value, depth + 1);
@@ -269,9 +272,68 @@ public final class CastMediaController implements PlaybackEngine.Listener {
 
     private static boolean isHeaderContainerKey(String key) {
         return "headers".equals(key) || "requestheaders".equals(key)
-                || "httpheaders".equals(key)
+                || "request_headers".equals(key) || "httpheaders".equals(key)
+                || "http_headers".equals(key) || "headers_json".equals(key)
+                || "rawheaders".equals(key)
                 || "android.media.intent.extra.http_headers".equals(key)
                 || "android.media.intent.extra.httpheaders".equals(key);
+    }
+
+    private static boolean isDirectHeaderKey(String key) {
+        return !canonicalRequestHeader(key).isEmpty();
+    }
+
+    private static void copyHeaderContainerValue(Map<String, String> target, Object value) {
+        if (value instanceof JSONObject) {
+            copyHeaderObject(target, (JSONObject) value);
+            return;
+        }
+        if (value instanceof JSONArray) {
+            copyHeaderArray(target, (JSONArray) value);
+            return;
+        }
+        if (!(value instanceof String)) return;
+        String raw = ((String) value).trim();
+        if (raw.isEmpty() || raw.length() > 32768) return;
+        try {
+            if (raw.startsWith("{")) {
+                copyHeaderObject(target, new JSONObject(raw));
+                return;
+            }
+            if (raw.startsWith("[")) {
+                copyHeaderArray(target, new JSONArray(raw));
+                return;
+            }
+        } catch (JSONException ignored) { }
+        for (String line : raw.split("\\r?\\n")) {
+            int separator = line.indexOf(':');
+            if (separator <= 0) continue;
+            putHeader(target, line.substring(0, separator).trim(),
+                    line.substring(separator + 1).trim());
+        }
+    }
+
+    private static void copyCookieValue(Map<String, String> target, Object value) {
+        if (value instanceof String) {
+            putHeader(target, "Cookie", value);
+            return;
+        }
+        if (!(value instanceof JSONObject)) return;
+        JSONObject cookies = (JSONObject) value;
+        JSONArray names = cookies.names();
+        if (names == null) return;
+        StringBuilder header = new StringBuilder();
+        for (int i = 0; i < names.length() && header.length() < 8192; i++) {
+            String name = names.optString(i, "");
+            Object rawValue = cookies.opt(name);
+            if (!name.matches("[A-Za-z0-9._-]{1,128}") || !(rawValue instanceof String)) continue;
+            String cookieValue = ((String) rawValue).trim();
+            if (cookieValue.isEmpty() || cookieValue.contains("\\r")
+                    || cookieValue.contains("\\n")) continue;
+            if (header.length() > 0) header.append("; ");
+            header.append(name).append('=').append(cookieValue);
+        }
+        if (header.length() > 0) putHeader(target, "Cookie", header.toString());
     }
 
     private static void copyNestedHeaderArrays(Map<String, String> target, JSONArray source, int depth) {
@@ -340,9 +402,11 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         if (source == null || depth > 5) return "";
         String[] preferredKeys = {
                 "pageUrl", "page_url", "webPageUrl", "web_page_url",
-                "sourcePageUrl", "source_page_url", "originalPageUrl",
-                "original_page_url", "watchUrl", "websiteUrl", "sourceUrl",
-                "source_url", "originalUrl", "original_url", "referrer", "referer"
+                "sourcePageUrl", "source_page_url", "sourcePage",
+                "originalPageUrl", "original_page_url", "watchPageUrl",
+                "currentPageUrl", "landingPageUrl", "siteUrl", "webUrl",
+                "watchUrl", "websiteUrl", "sourceUrl", "source_url",
+                "originalUrl", "original_url", "originUrl", "referrer", "referer"
         };
         JSONArray names = source.names();
         if (names == null) return "";
