@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /** Normalizes Cast content IDs and derives a safe MIME hint for playback. */
 public final class MediaUrl {
     public enum Handler {
-        HLS, DASH, VIDEO, AUDIO, WEB_PAGE, UNKNOWN
+        HLS, DASH, SMOOTH_STREAMING, VIDEO, AUDIO, WEB_PAGE, UNKNOWN
     }
 
     /** Classifies Cast media before selecting a playback handler. */
@@ -25,6 +25,7 @@ public final class MediaUrl {
                 || mime.equals("application/x-mpegurl")
                 || mime.equals("audio/mpegurl")) return Handler.HLS;
         if (mime.equals("application/dash+xml")) return Handler.DASH;
+        if (mime.equals("application/vnd.ms-sstr+xml")) return Handler.SMOOTH_STREAMING;
         if (mime.startsWith("video/")) return Handler.VIDEO;
         if (mime.startsWith("audio/")) return Handler.AUDIO;
         return Handler.UNKNOWN;
@@ -115,6 +116,8 @@ public final class MediaUrl {
             String lower = path.toLowerCase(Locale.US);
             if (lower.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";
             if (lower.endsWith(".mpd")) return "application/dash+xml";
+            if (lower.endsWith(".ism") || lower.endsWith(".ism/manifest")
+                    || lower.contains(".ism/manifest(")) return "application/vnd.ms-sstr+xml";
             if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "video/mp4";
             if (lower.endsWith(".m4a")) return "audio/mp4";
             if (lower.endsWith(".mkv")) return "video/x-matroska";
