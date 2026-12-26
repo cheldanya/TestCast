@@ -94,6 +94,11 @@ public final class CastSessionRouter {
         notifySessionClosed();
     }
 
+    /** Identifies whether this sender owns the currently playing Cast media. */
+    public synchronized boolean isActiveSessionSender(String senderId) {
+        return controller.isActiveSessionSender(senderId);
+    }
+
     private List<String> wrap(CastMediaController.Outbound response) {
         List<String> frames = new ArrayList<>();
         if (response.recipient != null) {
