@@ -94,6 +94,11 @@ public final class CastSessionRouter {
         notifySessionClosed();
     }
 
+    /** True when a media LOAD is currently active, independent of sender ID. */
+    public synchronized boolean isSessionActive() {
+        return controller.isActive();
+    }
+
     /** Identifies whether this sender owns the currently playing Cast media. */
     public synchronized boolean isActiveSessionSender(String senderId) {
         return controller.isActiveSessionSender(senderId);
