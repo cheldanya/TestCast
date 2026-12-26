@@ -4,3 +4,10 @@
 local.properties
 *.iml
 .DS_Store
+
+# Release signing material must never enter source control.
+*.jks
+*.keystore
+*.p12
+*.pfx
+release-signing.properties

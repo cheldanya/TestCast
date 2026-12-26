@@ -6,7 +6,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Cast media-namespace state machine.
@@ -15,7 +19,7 @@ import java.util.List;
  */
 public final class CastMediaController implements PlaybackEngine.Listener {
     public static final String MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media";
-    private static final long BUFFERING_TIMEOUT_MS = 30_000L;
+    private static final long BUFFERING_TIMEOUT_MS = 20_000L;
 
     public interface Clock {
         long nowMs();
@@ -67,6 +71,8 @@ public final class CastMediaController implements PlaybackEngine.Listener {
     private int startSeekAttempts;
     private long lastPositionMs;
     private Long positionOverrideMs;
+    private String lastLoadFingerprint = "";
+    private long lastLoadAtMs = Long.MIN_VALUE;
 
     public CastMediaController(PlaybackEngine player, boolean emitStateEvents, Clock clock) {
         this.player = player;
@@ -76,6 +82,12 @@ public final class CastMediaController implements PlaybackEngine.Listener {
 
     public CastMediaController(PlaybackEngine player) {
         this(player, true, System::currentTimeMillis);
+    }
+
+    @Override
+    public synchronized void onStateChanged(PlaybackEngine.State playbackState,
+                                            String errorMessage) {
+        onPlaybackStateChanged(playbackState, errorMessage);
     }
 
     public synchronized boolean isActive() {
@@ -118,8 +130,14 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             case "SET_PLAYBACK_RATE":
                 setPlaybackRate(senderId, requestId, request, output);
                 break;
+            case "QUEUE_GET_ITEM_IDS":
+                output.add(Outbound.to(senderId, queueIds(requestId)));
+                break;
             case "EDIT_TRACKS_INFO":
-                output.add(Outbound.to(senderId, invalidRequest(requestId)));
+                // Track selection is currently receiver-managed. Acknowledge the
+                // request with the current media state instead of rejecting the
+                // sender's otherwise valid playback session.
+                output.add(Outbound.to(senderId, status(requestId, active)));
                 break;
             default:
                 output.add(Outbound.to(senderId, invalidRequest(requestId)));
@@ -128,25 +146,66 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
+    static String resolvePlayableUrl(JSONObject media) {
+        if (media == null) return "";
+        String[] candidates = {
+                media.optString("contentUrl", "").trim(),
+                media.optString("contentId", "").trim(),
+                media.optString("entity", "").trim()
+        };
+        for (String candidate : candidates) {
+            String url = MediaUrl.extractHttpUrl(candidate);
+            if (!url.isEmpty()) return url;
+        }
+        return "";
+    }
+
+    static boolean containsYouTubePage(JSONObject media) {
+        if (media == null) return false;
+        String[] fields = {"contentUrl", "contentId", "entity"};
+        for (String field : fields) {
+            if (MediaUrl.containsYouTubePage(media.optString(field, ""))) return true;
+        }
+        return false;
+    }
+
     private void load(String senderId, int requestId, JSONObject request, List<Outbound> output) {
         JSONObject requestedMedia = request.optJSONObject("media");
-        String contentId = requestedMedia == null ? "" : requestedMedia.optString("contentId", "").trim();
+        String contentId = requestedMedia == null ? "" : resolvePlayableUrl(requestedMedia);
+        if (containsYouTubePage(requestedMedia)) {
+            output.add(Outbound.to(senderId, loadFailed(requestId, "YOUTUBE_USES_DIAL")));
+            return;
+        }
         if (contentId.isEmpty()) {
             output.add(Outbound.to(senderId, invalidRequest(requestId)));
             return;
         }
 
-        boolean wasActive = active;
-        if (!wasActive) mediaSessionId++;
         double startSeconds = request.optDouble("currentTime", 0.0d);
         if (Double.isNaN(startSeconds) || Double.isInfinite(startSeconds) || startSeconds < 0.0d) {
             startSeconds = 0.0d;
         }
         pendingStartMs = secondsToMs(startSeconds);
+        boolean requestedAutoplay = request.optBoolean("autoplay", true);
+        String sender = senderId == null ? "" : senderId;
+        String fingerprint = sender + "\n" + requestedMedia.toString()
+                + "\n" + requestedAutoplay + "\n" + pendingStartMs;
+        long now = clock.nowMs();
+        if (active && fingerprint.equals(lastLoadFingerprint)
+                && now >= lastLoadAtMs && now - lastLoadAtMs <= 1_500L) {
+            // Some Cast senders retry the exact LOAD before they process our reply.
+            // Acknowledge the new requestId without restarting the decoder or surface.
+            output.add(Outbound.to(senderId, status(requestId, true)));
+            return;
+        }
+        boolean wasActive = active;
+        if (!wasActive) mediaSessionId++;
+        lastLoadFingerprint = fingerprint;
+        lastLoadAtMs = now;
         lastPositionMs = pendingStartMs;
         positionOverrideMs = null;
         startSeekAttempts = 0;
-        autoplay = request.optBoolean("autoplay", true);
+        autoplay = requestedAutoplay;
         media = deepCopy(requestedMedia);
         active = true;
         prepared = false;
@@ -154,18 +213,272 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         idleReason = "NONE";
         bufferingStartedAt = clock.nowMs();
         playbackRate = 1.0f;
-        loadSender = senderId == null ? "" : senderId;
+        loadSender = sender;
         loadRequestId = requestId;
 
         try {
             player.setPlaybackRate(1.0f);
-            player.load(contentId, media.optString("contentType", ""), pendingStartMs, autoplay);
+            String declaredMime = media.optString("contentType", "");
+            // Some senders wrap the real URL in a JSON contentId and label the
+            // wrapper application/json. Never pass that wrapper MIME to a media decoder.
+            if (MediaUrl.isJsonMime(declaredMime)) declaredMime = "";
+            Map<String, String> requestHeaders = extractRequestHeaders(request, media);
+            String fallbackPageUrl = extractFallbackPageUrl(
+                    request, media, contentId, requestHeaders);
+            // Sender cookies belong to the originating page, not necessarily the CDN URL.
+            // WVC commonly supplies a signed media URL on a different host from Referer/pageUrl.
+            String cookieScopeUrl = isHttpUrl(fallbackPageUrl) ? fallbackPageUrl : contentId;
+            player.load(contentId, MediaUrl.playbackMimeType(contentId, declaredMime),
+                    pendingStartMs, autoplay, requestHeaders, fallbackPageUrl, cookieScopeUrl);
             output.add(Outbound.to(senderId, status(requestId, true)));
             output.add(Outbound.broadcast(senderId, status(0, true)));
         } catch (RuntimeException failure) {
             safeStop();
             endSession("ERROR");
             output.add(Outbound.to(senderId, simple("LOAD_FAILED", requestId)));
+        }
+    }
+
+    static Map<String, String> extractRequestHeaders(JSONObject request, JSONObject media) {
+        LinkedHashMap<String, String> result = new LinkedHashMap<>();
+        copyHeaderContainers(result, request, 0);
+        if (media != null) copyHeaderContainers(result, media, 0);
+        return result.isEmpty() ? Collections.emptyMap()
+                : Collections.unmodifiableMap(result);
+    }
+
+    private static void copyHeaderContainers(Map<String, String> target, JSONObject source, int depth) {
+        if (source == null || depth > 3 || target.size() >= 16) return;
+        JSONArray names = source.names();
+        if (names == null) return;
+        for (int i = 0; i < names.length() && target.size() < 16; i++) {
+            String key = names.optString(i, "");
+            Object value = source.opt(key);
+            String normalized = key.toLowerCase(Locale.US);
+            if (isHeaderContainerKey(normalized)) {
+                copyHeaderContainerValue(target, value);
+            } else if (isDirectHeaderKey(normalized)) {
+                putHeader(target, key, value);
+            } else if ("useragent".equals(normalized) || "user_agent".equals(normalized)) {
+                putHeader(target, "User-Agent", value);
+            } else if ("cookieheader".equals(normalized) || "cookie_header".equals(normalized)
+                    || "cookiestring".equals(normalized) || "cookie_string".equals(normalized)) {
+                putHeader(target, "Cookie", value);
+            } else if ("cookies".equals(normalized) || "cookiemap".equals(normalized)
+                    || "cookie_map".equals(normalized)) {
+                copyCookieValue(target, value);
+            }
+            if (value instanceof JSONObject) {
+                copyHeaderContainers(target, (JSONObject) value, depth + 1);
+            } else if (value instanceof JSONArray) {
+                copyNestedHeaderArrays(target, (JSONArray) value, depth + 1);
+            }
+        }
+    }
+
+    private static boolean isHeaderContainerKey(String key) {
+        return "headers".equals(key) || "requestheaders".equals(key)
+                || "request_headers".equals(key) || "httpheaders".equals(key)
+                || "http_headers".equals(key) || "headers_json".equals(key)
+                || "rawheaders".equals(key)
+                || "android.media.intent.extra.http_headers".equals(key)
+                || "android.media.intent.extra.httpheaders".equals(key);
+    }
+
+    private static boolean isDirectHeaderKey(String key) {
+        return !canonicalRequestHeader(key).isEmpty();
+    }
+
+    private static void copyHeaderContainerValue(Map<String, String> target, Object value) {
+        if (value instanceof JSONObject) {
+            copyHeaderObject(target, (JSONObject) value);
+            return;
+        }
+        if (value instanceof JSONArray) {
+            copyHeaderArray(target, (JSONArray) value);
+            return;
+        }
+        if (!(value instanceof String)) return;
+        String raw = ((String) value).trim();
+        if (raw.isEmpty() || raw.length() > 32768) return;
+        try {
+            if (raw.startsWith("{")) {
+                copyHeaderObject(target, new JSONObject(raw));
+                return;
+            }
+            if (raw.startsWith("[")) {
+                copyHeaderArray(target, new JSONArray(raw));
+                return;
+            }
+        } catch (JSONException ignored) { }
+        for (String line : raw.split("\\r?\\n")) {
+            int separator = line.indexOf(':');
+            if (separator <= 0) continue;
+            putHeader(target, line.substring(0, separator).trim(),
+                    line.substring(separator + 1).trim());
+        }
+    }
+
+    private static void copyCookieValue(Map<String, String> target, Object value) {
+        if (value instanceof String) {
+            putHeader(target, "Cookie", value);
+            return;
+        }
+        if (!(value instanceof JSONObject)) return;
+        JSONObject cookies = (JSONObject) value;
+        JSONArray names = cookies.names();
+        if (names == null) return;
+        List<String> cookieNames = new ArrayList<>();
+        for (int i = 0; i < names.length(); i++) cookieNames.add(names.optString(i, ""));
+        Collections.sort(cookieNames);
+        StringBuilder header = new StringBuilder();
+        for (String name : cookieNames) {
+            if (header.length() >= 8192) break;
+            Object rawValue = cookies.opt(name);
+            if (!name.matches("[A-Za-z0-9._-]{1,128}") || !(rawValue instanceof String)) continue;
+            String cookieValue = ((String) rawValue).trim();
+            if (cookieValue.isEmpty() || cookieValue.contains("\\r")
+                    || cookieValue.contains("\\n")) continue;
+            if (header.length() > 0) header.append("; ");
+            header.append(name).append('=').append(cookieValue);
+        }
+        if (header.length() > 0) putHeader(target, "Cookie", header.toString());
+    }
+
+    private static void copyNestedHeaderArrays(Map<String, String> target, JSONArray source, int depth) {
+        if (source == null || depth > 3 || target.size() >= 16) return;
+        for (int i = 0; i < source.length() && target.size() < 16; i++) {
+            Object value = source.opt(i);
+            if (value instanceof JSONObject) {
+                copyHeaderContainers(target, (JSONObject) value, depth + 1);
+            } else if (value instanceof JSONArray) {
+                copyNestedHeaderArrays(target, (JSONArray) value, depth + 1);
+            }
+        }
+    }
+
+    private static void copyHeaderObject(Map<String, String> target, JSONObject source) {
+        if (source == null || target.size() >= 16) return;
+        JSONArray names = source.names();
+        if (names == null) return;
+        for (int i = 0; i < names.length() && target.size() < 16; i++) {
+            String name = names.optString(i, "");
+            putHeader(target, name, source.opt(name));
+        }
+    }
+
+    /** Supports WVC's [name,value,name,value] form and arrays of {name,value}. */
+    private static void copyHeaderArray(Map<String, String> target, JSONArray source) {
+        if (source == null || target.size() >= 16) return;
+        if (source.length() > 0 && source.opt(0) instanceof JSONObject) {
+            for (int i = 0; i < source.length() && target.size() < 16; i++) {
+                JSONObject pair = source.optJSONObject(i);
+                if (pair == null) continue;
+                String name = pair.optString("name", pair.optString("key", ""));
+                Object value = pair.has("value") ? pair.opt("value") : pair.opt("headerValue");
+                putHeader(target, name, value);
+            }
+            return;
+        }
+        for (int i = 0; i + 1 < source.length() && target.size() < 16; i += 2) {
+            putHeader(target, source.optString(i, ""), source.opt(i + 1));
+        }
+    }
+
+    private static void putHeader(Map<String, String> target, String rawName, Object rawValue) {
+        if (target.size() >= 16 || rawName == null || !(rawValue instanceof String)) return;
+        String canonical = canonicalRequestHeader(rawName.trim());
+        String value = ((String) rawValue).trim();
+        if (canonical.isEmpty() || value.isEmpty() || value.length() > 8192
+                || value.contains(String.valueOf((char) 13))
+                || value.contains(String.valueOf((char) 10))) return;
+        if ("Origin".equals(canonical)) {
+            try {
+                java.net.URI origin = java.net.URI.create(value);
+                String scheme = origin.getScheme();
+                if (origin.getHost() == null || scheme == null
+                        || !("http".equalsIgnoreCase(scheme)
+                        || "https".equalsIgnoreCase(scheme))) return;
+                value = scheme.toLowerCase(Locale.US) + "://" + origin.getRawAuthority();
+            } catch (RuntimeException invalidOrigin) {
+                return;
+            }
+        }
+        target.put(canonical, value);
+    }
+
+    static String extractFallbackPageUrl(JSONObject request, JSONObject media,
+                                          String contentUrl, Map<String, String> headers) {
+        String page = findPageUrl(request, 0);
+        if (page.isEmpty()) page = findPageUrl(media, 0);
+        if (page.isEmpty() && headers != null) {
+            String referer = headers.get("Referer");
+            if (isHttpUrl(referer)) page = referer;
+        }
+        if (!isHttpUrl(page) || page.equalsIgnoreCase(contentUrl)) return "";
+        return page;
+    }
+
+    private static String findPageUrl(JSONObject source, int depth) {
+        if (source == null || depth > 5) return "";
+        String[] preferredKeys = {
+                "pageUrl", "page_url", "webPageUrl", "web_page_url",
+                "sourcePageUrl", "source_page_url", "sourcePage",
+                "originalPageUrl", "original_page_url", "watchPageUrl",
+                "currentPageUrl", "landingPageUrl", "siteUrl", "webUrl",
+                "watchUrl", "websiteUrl", "sourceUrl", "source_url",
+                "originalUrl", "original_url", "originUrl", "referrer", "referer"
+        };
+        JSONArray names = source.names();
+        if (names == null) return "";
+        for (String key : preferredKeys) {
+            for (int i = 0; i < names.length(); i++) {
+                String actual = names.optString(i, "");
+                if (!actual.equalsIgnoreCase(key)) continue;
+                Object raw = source.opt(actual);
+                if (raw instanceof String && isHttpUrl((String) raw)) return ((String) raw).trim();
+            }
+        }
+        for (int i = 0; i < names.length(); i++) {
+            Object value = source.opt(names.optString(i, ""));
+            if (value instanceof JSONObject) {
+                String nested = findPageUrl((JSONObject) value, depth + 1);
+                if (!nested.isEmpty()) return nested;
+            }
+            if (value instanceof JSONArray) {
+                JSONArray array = (JSONArray) value;
+                for (int j = 0; j < array.length(); j++) {
+                    JSONObject nestedObject = array.optJSONObject(j);
+                    String nested = findPageUrl(nestedObject, depth + 1);
+                    if (!nested.isEmpty()) return nested;
+                }
+            }
+        }
+        return "";
+    }
+
+    static boolean isHttpUrl(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(value.trim());
+            return uri.getHost() != null && uri.getScheme() != null
+                    && ("http".equalsIgnoreCase(uri.getScheme())
+                    || "https".equalsIgnoreCase(uri.getScheme()));
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static String canonicalRequestHeader(String name) {
+        switch (name.toLowerCase(Locale.US)) {
+            case "accept": return "Accept";
+            case "accept-language": return "Accept-Language";
+            case "authorization": return "Authorization";
+            case "cookie": return "Cookie";
+            case "origin": return "Origin";
+            case "referer": return "Referer";
+            case "user-agent": return "User-Agent";
+            default: return "";
         }
     }
 
@@ -320,6 +633,16 @@ public final class CastMediaController implements PlaybackEngine.Listener {
                     output.add(Outbound.everyone(status(0, true)));
                 }
                 break;
+            case PAUSED:
+                boolean wasPreparedBeforePause = prepared;
+                boolean wasPaused = state == State.PAUSED;
+                prepared = true;
+                state = State.PAUSED;
+                if (!wasPreparedBeforePause && pendingStartMs > 0L) attemptInitialSeek();
+                if (emitStateEvents && (!wasPreparedBeforePause || !wasPaused)) {
+                    output.add(Outbound.everyone(status(0, true)));
+                }
+                break;
             case BUFFERING:
                 if (state != State.BUFFERING) {
                     state = State.BUFFERING;
@@ -370,11 +693,36 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
-    public synchronized void onSessionClosed() {
-        if (!active) return;
+    /** True only for the sender that issued the active media LOAD. */
+    public synchronized boolean isActiveSessionSender(String senderId) {
+        return active && senderId != null && !senderId.isEmpty()
+                && senderId.equals(loadSender);
+    }
+
+    /**
+     * A Cast sender disappearing ends the session it initiated. Ignore disconnects
+     * from unrelated senders so a second phone cannot stop someone else's playback.
+     */
+    public synchronized boolean onSenderDisconnected(String senderId) {
+        if (!active || senderId == null || senderId.isEmpty()
+                || !senderId.equals(loadSender)) return false;
         rememberPosition();
         safeStop();
         endSession("CANCELLED");
+        loadSender = "";
+        return true;
+    }
+
+    public synchronized List<Outbound> onSessionClosed() {
+        List<Outbound> output = new ArrayList<>();
+        if (!active) return output;
+        rememberPosition();
+        safeStop();
+        endSession("CANCELLED");
+        // A locally closed TV surface still has to publish its final Cast state.
+        // Keep the last media descriptor in the IDLE status, as Cast senders expect.
+        output.add(Outbound.everyone(status(0, true)));
+        return output;
     }
 
     private void attemptInitialSeek() {
@@ -474,11 +822,30 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return Math.round(value * 1000.0d) / 1000.0d;
     }
 
+    private static String queueIds(int requestId) {
+        try {
+            return new JSONObject().put("type", "QUEUE_IDS")
+                    .put("requestId", requestId)
+                    .put("itemIds", new JSONArray()).toString();
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
     private static String invalidRequest(int requestId) {
         try {
             return new JSONObject().put("type", "INVALID_REQUEST")
                     .put("requestId", requestId).put("reason", "INVALID_COMMAND").toString();
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static String loadFailed(int requestId, String reason) {
+        try {
+            return new JSONObject().put("type", "LOAD_FAILED")
+                    .put("requestId", requestId).put("reason", reason).toString();
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static String simple(String type, int requestId) {

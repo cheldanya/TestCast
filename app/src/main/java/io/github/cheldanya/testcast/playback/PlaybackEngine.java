@@ -1,5 +1,7 @@
 package io.github.cheldanya.testcast.playback;
 
+import java.util.Map;
+
 /** Protocol-neutral playback surface used by receiver adapters. */
 public interface PlaybackEngine {
     int COMMAND_PLAY_PAUSE = 1;
@@ -12,6 +14,7 @@ public interface PlaybackEngine {
         IDLE,
         BUFFERING,
         READY,
+        PAUSED,
         ENDED,
         ERROR
     }
@@ -22,6 +25,17 @@ public interface PlaybackEngine {
 
     void setListener(Listener listener);
     void load(String url, String mimeType, long startPositionMs, boolean autoplay);
+    /** Optional HTTP request headers supplied by the Cast sender's media customData. */
+    default void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                      Map<String, String> requestHeaders) {
+        load(url, mimeType, startPositionMs, autoplay);
+    }
+    /** Optional source-page fallback and origin for sender cookies. */
+    default void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                      Map<String, String> requestHeaders, String fallbackPageUrl,
+                      String cookieScopeUrl) {
+        load(url, mimeType, startPositionMs, autoplay, requestHeaders);
+    }
     void play();
     void pause();
     void stop();

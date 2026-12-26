@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">TestCast</string>
-    <string name="notification_title">TestCast runtime</string>
-    <string name="notification_text">Playback core is active</string>
+    <string name="notification_title">TestCast receiver</string>
+    <string name="notification_text">Enabled Cast / Tube Dial services are active</string>
 </resources>

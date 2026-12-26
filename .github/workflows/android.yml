@@ -3,9 +3,14 @@ name: Android CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -26,5 +31,113 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Run unit tests
         run: gradle test
+      - name: Run Android lint
+        run: gradle lintDebug
+      - name: Upload Android lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-lint-report
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Configure permanent release signing
+        id: release_signing
+        env:
+          STORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -z "${STORE_B64:-}" ] || [ -z "${STORE_PASSWORD:-}" ] \
+            || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Permanent release signing is not configured; signed main-package APK will be skipped."
+            exit 0
+          fi
+          echo "::add-mask::$STORE_B64"
+          mkdir -p "$RUNNER_TEMP/testcast-signing"
+          printf '%s' "$STORE_B64" | base64 --decode > "$RUNNER_TEMP/testcast-signing/release.p12"
+          chmod 600 "$RUNNER_TEMP/testcast-signing/release.p12"
+          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/testcast-signing/release.p12" >> "$GITHUB_ENV"
+          echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+      - name: Assemble signed 0.9.0 prerelease (main package)
+        if: steps.release_signing.outputs.configured == 'true'
+        run: gradle assembleRelease
+      - name: Write release APK SHA-256
+        if: steps.release_signing.outputs.configured == 'true'
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Upload signed 0.9.0 prerelease
+        if: steps.release_signing.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-0.9.0-prerelease-main-package
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/app-release.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Assemble unsigned main-package release validation
+        if: steps.release_signing.outputs.configured != 'true'
+        run: gradle assembleRelease
+      - name: Verify unsigned release package metadata
+        if: steps.release_signing.outputs.configured != 'true'
+        run: |
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          test "$(apkanalyzer manifest application-id "$apk")" = "io.github.cheldanya.testcast"
+          test "$(apkanalyzer manifest version-name "$apk")" = "0.9.0"
+          test "$(apkanalyzer manifest version-code "$apk")" = "91"
+          cp "$apk" app-release-unsigned.apk
+          sha256sum app-release-unsigned.apk > app-release-unsigned.apk.sha256
+      - name: Upload unsigned main-package prerelease
+        if: steps.release_signing.outputs.configured != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-0.9.0-main-unsigned
+          path: |
+            app-release-unsigned.apk
+            app-release-unsigned.apk.sha256
+          if-no-files-found: error
+          retention-days: 30
+      - name: Package Android APK signing tools
+        if: steps.release_signing.outputs.configured != 'true'
+        run: |
+          sdk_root="$(printenv ANDROID_SDK_ROOT || printenv ANDROID_HOME)"
+          test -n "$sdk_root"
+          tools="$sdk_root/build-tools/36.0.0"
+          mkdir -p "$RUNNER_TEMP/testcast-apksigner/build-tools/36.0.0"
+          cp "$tools/apksigner" "$RUNNER_TEMP/testcast-apksigner/build-tools/36.0.0/"
+          cp -R "$tools/lib" "$RUNNER_TEMP/testcast-apksigner/build-tools/36.0.0/"
+          cp "$tools/zipalign" "$RUNNER_TEMP/testcast-apksigner/build-tools/36.0.0/"
+          tar -czf testcast-apksigner-tools.tar.gz -C "$RUNNER_TEMP/testcast-apksigner" .
+      - name: Upload Android APK signing tools
+        if: steps.release_signing.outputs.configured != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-Android-Signing-Tools
+          path: testcast-apksigner-tools.tar.gz
+          if-no-files-found: error
+          retention-days: 30
       - name: Assemble debug APK
         run: gradle assembleDebug
+      - name: Write APK SHA-256
+        run: |
+          apk="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestCast-debug-apk
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/*.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
