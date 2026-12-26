@@ -36,6 +36,31 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void exactDuplicateLoadRetryIsAcknowledgedWithoutReloadingPlayer() throws Exception {
+        FakePlayback player = new FakePlayback();
+        long[] now = {10_000L};
+        CastMediaController controller = new CastMediaController(player, true, () -> now[0]);
+        String request = new JSONObject().put("type", "LOAD")
+                .put("requestId", 1).put("autoplay", true).put("currentTime", 12)
+                .put("media", new JSONObject()
+                        .put("contentId", "https://media.example/video.mp4")
+                        .put("contentType", "video/mp4")).toString();
+
+        controller.handle("sender-1", request);
+        now[0] += 69L;
+        JSONObject retry = new JSONObject(request).put("requestId", 2);
+        List<CastMediaController.Outbound> result =
+                controller.handle("sender-1", retry.toString());
+
+        assertEquals(1, player.loadCalls);
+        assertEquals(1, result.size());
+        JSONObject response = new JSONObject(result.get(0).payload);
+        assertEquals("MEDIA_STATUS", response.getString("type"));
+        assertEquals(2, response.getInt("requestId"));
+        assertEquals(12_000L, player.startPositionMs);
+    }
+
+    @Test
     public void loadExtractsUrlFromJsonContentIdAndIgnoresWrapperMime() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
@@ -477,6 +502,7 @@ public class CastMediaControllerTest {
     private static final class FakePlayback implements PlaybackEngine {
         String loadedUrl;
         String loadedMimeType;
+        int loadCalls;
         long startPositionMs;
         long seekPositionMs;
         long durationMs = 90_000L;
@@ -491,6 +517,7 @@ public class CastMediaControllerTest {
 
         @Override public void setListener(Listener listener) { this.listener = listener; }
         @Override public void load(String url, String mimeType, long start, boolean autoplay) {
+            loadCalls++;
             loadedUrl = url; loadedMimeType = mimeType; startPositionMs = start; playing = autoplay;
         }
         @Override public void load(String url, String mimeType, long start, boolean autoplay,
