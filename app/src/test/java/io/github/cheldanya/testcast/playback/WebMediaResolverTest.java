@@ -103,7 +103,7 @@ public final class WebMediaResolverTest {
                 assertTrue(expected.getMessage().contains("Iframe loop detected"));
             }
             assertNotNull(server.takeRequest());
-            assertNull(server.takeRequest());
+            assertEquals(1, server.getRequestCount());
         } finally {
             server.shutdown();
         }
