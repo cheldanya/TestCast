@@ -124,7 +124,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .addInterceptor(chain -> {
                     Request request = chain.request();
-                    String referer = playbackReferer;
+                    String referer = WebMediaResolver.safeReferer(
+                            playbackReferer, request.url().toString());
                     if (!referer.isEmpty() && request.header("Referer") == null) {
                         request = request.newBuilder().header("Referer", referer).build();
                     }
