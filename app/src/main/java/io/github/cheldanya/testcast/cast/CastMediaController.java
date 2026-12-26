@@ -259,7 +259,13 @@ public final class CastMediaController implements PlaybackEngine.Listener {
                 copyHeaderContainerValue(target, value);
             } else if (isDirectHeaderKey(normalized)) {
                 putHeader(target, key, value);
-            } else if ("cookies".equals(normalized)) {
+            } else if ("useragent".equals(normalized) || "user_agent".equals(normalized)) {
+                putHeader(target, "User-Agent", value);
+            } else if ("cookieheader".equals(normalized) || "cookie_header".equals(normalized)
+                    || "cookiestring".equals(normalized) || "cookie_string".equals(normalized)) {
+                putHeader(target, "Cookie", value);
+            } else if ("cookies".equals(normalized) || "cookiemap".equals(normalized)
+                    || "cookie_map".equals(normalized)) {
                 copyCookieValue(target, value);
             }
             if (value instanceof JSONObject) {

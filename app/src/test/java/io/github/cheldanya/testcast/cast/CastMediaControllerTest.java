@@ -129,6 +129,24 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void loadAcceptsDirectUserAgentAndCookieHeaderAliases() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject customData = new JSONObject()
+                .put("userAgent", "WVC-Sender-UA")
+                .put("cookieHeader", "sid=abc; token=xyz")
+                .put("pageUrl", "https://site.example/watch");
+        JSONObject media = new JSONObject().put("contentId", "https://cdn.example/stream.m3u8")
+                .put("customData", customData);
+        controller.handle("sender-aliases", new JSONObject().put("type", "LOAD")
+                .put("requestId", 78).put("media", media).toString());
+
+        assertEquals("WVC-Sender-UA", player.loadedHeaders.get("User-Agent"));
+        assertEquals("sid=abc; token=xyz", player.loadedHeaders.get("Cookie"));
+        assertEquals("https://site.example/watch", player.fallbackPageUrl);
+    }
+
+    @Test
     public void loadAcceptsWvcHeaderNameValueArrayAndSourcePageFallback() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
