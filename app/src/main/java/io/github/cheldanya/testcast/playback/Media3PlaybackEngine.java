@@ -48,6 +48,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Media3 implementation of the protocol-neutral playback contract.
@@ -63,6 +64,14 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     private static final String PLAYBACK_USER_AGENT = buildCastUserAgent();
     private final ExoPlayer player;
     private final Handler playerHandler;
+    private final OkHttpClient httpClient;
+    private final ExecutorService resolverExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "TestCast-WebMedia-Resolver");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final AtomicLong loadGeneration = new AtomicLong();
+    private volatile String playbackReferer = "";
     // Do not call into CastSessionRouter synchronously from ExoPlayer's application looper.
     private final ExecutorService callbackExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "TestCast-Media3-Callbacks");
@@ -109,12 +118,16 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                         + " via " + address + ": " + error.getMessage());
             }
         };
-        OkHttpClient httpClient = new OkHttpClient.Builder()
+        this.httpClient = new OkHttpClient.Builder()
                 .proxySelector(proxySelector)
                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .addInterceptor(chain -> {
                     Request request = chain.request();
+                    String referer = playbackReferer;
+                    if (!referer.isEmpty() && request.header("Referer") == null) {
+                        request = request.newBuilder().header("Referer", referer).build();
+                    }
                     Log.i(TAG, "HTTP request " + request.method() + " "
                             + safeUrl(request.url()) + " headers=" + safeRequestHeaders(request.headers()));
                     Response response = chain.proceed(request);
@@ -235,23 +248,120 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             throw new IllegalArgumentException("Media URL is empty");
         }
 
+        String requestedUrl = url.trim();
+        MediaUrl.Handler handler = MediaUrl.handler(requestedUrl, mimeType);
+        long generation = loadGeneration.incrementAndGet();
+        lastError = "";
+        playbackReferer = "";
+
+        Uri uri = Uri.parse(requestedUrl);
+        Log.i(TAG, "LOAD handler=" + handler
+                + " uri=" + uri.getScheme() + "://" + uri.getHost()
+                + " declaredMime=" + String.valueOf(mimeType)
+                + " startMs=" + startPositionMs + " autoplay=" + autoplay);
+
+        if (handler == MediaUrl.Handler.WEB_PAGE || handler == MediaUrl.Handler.UNKNOWN) {
+            // Resolve extensionless URLs and static HTML/iframe wrappers away from
+            // the player looper. Ordinary media is returned unchanged after sniffing.
+            runOnPlayerThread(() -> {
+                player.stop();
+                player.clearMediaItems();
+                publishState(null);
+                return null;
+            });
+            try {
+                resolverExecutor.execute(() -> {
+                    try {
+                        WebMediaResolver.Result resolved = WebMediaResolver.resolve(
+                                httpClient.newBuilder()
+                                        .callTimeout(10, TimeUnit.SECONDS)
+                                        .readTimeout(8, TimeUnit.SECONDS)
+                                        .build(),
+                                requestedUrl, PLAYBACK_USER_AGENT);
+                        if (generation != loadGeneration.get()) return;
+                        Log.i(TAG, "Resolved web/unknown Cast content to "
+                                + MediaUrl.handler(resolved.url, resolved.mimeType)
+                                + " host=" + safeHost(resolved.url)
+                                + " hasReferer=" + !resolved.referer.isEmpty());
+                        loadResolved(resolved.url, resolved.mimeType, startPositionMs,
+                                autoplay, generation, resolved.referer);
+                    } catch (Exception error) {
+                        if (generation != loadGeneration.get()) return;
+                        if (handler == MediaUrl.Handler.UNKNOWN) {
+                            Log.w(TAG, "URL preflight did not identify HTML media; "
+                                    + "falling back to Media3 sniffing", error);
+                            loadResolved(requestedUrl, mimeType, startPositionMs,
+                                    autoplay, generation, "");
+                        } else {
+                            String message = "HTML/iframe handler: " + error.getClass().getSimpleName()
+                                    + ": " + String.valueOf(error.getMessage());
+                            lastError = message;
+                            Log.e(TAG, message, error);
+                            runOnPlayerThread(() -> {
+                                publishState(message);
+                                return null;
+                            });
+                        }
+                    }
+                });
+            } catch (RejectedExecutionException shutdown) {
+                if (handler == MediaUrl.Handler.UNKNOWN) {
+                    loadResolved(requestedUrl, mimeType, startPositionMs, autoplay,
+                            generation, "");
+                } else {
+                    lastError = "HTML/iframe resolver is shutting down";
+                    publishLoadFailure(lastError);
+                }
+            }
+            return;
+        }
+
+        loadResolved(requestedUrl, mimeType, startPositionMs, autoplay, generation, "");
+    }
+
+    private void loadResolved(String url, String mimeType, long startPositionMs,
+                              boolean autoplay, long generation, String referer) {
+        if (generation != loadGeneration.get()) return;
+
         Uri uri = Uri.parse(url.trim());
         String effectiveMimeType = MediaUrl.playbackMimeType(url, mimeType);
-        Log.i(TAG, "LOAD uri=" + uri.getScheme() + "://" + uri.getHost()
-                + " declaredMime=" + String.valueOf(mimeType)
-                + " effectiveMime=" + effectiveMimeType
-                + " startMs=" + startPositionMs + " autoplay=" + autoplay);
-        lastError = "";
-
         MediaItem.Builder item = new MediaItem.Builder().setUri(uri);
         if (!effectiveMimeType.isEmpty()) item.setMimeType(effectiveMimeType);
 
-        runOnPlayerThread(() -> {
-            player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
-            player.setPlayWhenReady(autoplay);
-            player.prepare();
-            return null;
-        });
+        playbackReferer = referer == null ? "" : referer;
+        try {
+            runOnPlayerThread(() -> {
+                if (generation != loadGeneration.get()) return null;
+                player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
+                player.setPlayWhenReady(autoplay);
+                player.prepare();
+                return null;
+            });
+        } catch (RuntimeException error) {
+            lastError = "Media3 could not load resolved media: " + String.valueOf(error.getMessage());
+            Log.e(TAG, lastError, error);
+            publishLoadFailure(lastError);
+        }
+    }
+
+    private void publishLoadFailure(String message) {
+        try {
+            runOnPlayerThread(() -> {
+                publishState(message);
+                return null;
+            });
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not publish media resolution failure", error);
+        }
+    }
+
+    private static String safeHost(String value) {
+        try {
+            String host = Uri.parse(value).getHost();
+            return host == null ? "<unknown>" : host;
+        } catch (RuntimeException ignored) {
+            return "<invalid-url>";
+        }
     }
 
     @Override
@@ -266,6 +376,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public void stop() {
+        loadGeneration.incrementAndGet();
+        playbackReferer = "";
         runOnPlayerThread(() -> {
             player.stop();
             player.clearMediaItems();
@@ -345,6 +457,9 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     @Override
     public void release() {
         listener = null;
+        loadGeneration.incrementAndGet();
+        resolverExecutor.shutdownNow();
+        playbackReferer = "";
         try {
             runOnPlayerThread(() -> {
                 player.release();
