@@ -699,7 +699,9 @@ public final class CastServer {
         String normalized = appId.trim();
         return normalized.matches("[A-Za-z0-9._-]{1,128}")
                 && !"receiver-0".equalsIgnoreCase(normalized)
-                && !"sender-0".equalsIgnoreCase(normalized);
+                && !"sender-0".equalsIgnoreCase(normalized)
+                // YouTube is advertised and launched by our DIAL endpoint, not Cast V2.
+                && !isYouTubeAppId(normalized);
     }
 
     private static boolean isYouTubeAppId(String appId) {
