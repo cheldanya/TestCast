@@ -21,6 +21,8 @@ import android.provider.Settings;
 import android.util.Log;
 
 import io.github.cheldanya.testcast.playback.CastPlaybackActivity;
+import io.github.cheldanya.testcast.playback.HybridPlaybackEngine;
+import io.github.cheldanya.testcast.playback.WebViewPlaybackEngine;
 
 import io.github.cheldanya.testcast.R;
 import io.github.cheldanya.testcast.cast.CastDiscovery;
