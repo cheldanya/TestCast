@@ -612,11 +612,16 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return true;
     }
 
-    public synchronized void onSessionClosed() {
-        if (!active) return;
+    public synchronized List<Outbound> onSessionClosed() {
+        List<Outbound> output = new ArrayList<>();
+        if (!active) return output;
         rememberPosition();
         safeStop();
         endSession("CANCELLED");
+        // A locally closed TV surface still has to publish its final Cast state.
+        // Keep the last media descriptor in the IDLE status, as Cast senders expect.
+        output.add(Outbound.everyone(status(0, true)));
+        return output;
     }
 
     private void attemptInitialSeek() {
