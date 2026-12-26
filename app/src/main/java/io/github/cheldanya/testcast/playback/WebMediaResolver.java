@@ -21,7 +21,7 @@ import io.github.cheldanya.testcast.cast.MediaUrl;
  * execute JavaScript, bypass DRM, or emulate a full browser receiver.
  */
 final class WebMediaResolver {
-    private static final int MAX_HTML_BYTES = 512 * 1024;
+    private static final int MAX_HTML_BYTES = 128 * 1024;
     private static final int MAX_IFRAME_DEPTH = 2;
     private static final Pattern TAG_PATTERN = Pattern.compile(
             "(?is)<(video|source|iframe)\\b([^>]*)>");
@@ -75,21 +75,26 @@ final class WebMediaResolver {
                 String finalUrl = response.request().url().toString();
                 String contentType = response.header("Content-Type", "");
                 String normalizedType = MediaUrl.normalizeMime(contentType);
-                String body = response.body() == null ? ""
-                        : response.peekBody(MAX_HTML_BYTES).string();
 
                 if (normalizedType.equals("application/vnd.apple.mpegurl")
-                        || normalizedType.equals("application/x-mpegurl")
-                        || body.trim().startsWith("#EXTM3U")) {
+                        || normalizedType.equals("application/x-mpegurl")) {
                     return new Result(finalUrl, "application/vnd.apple.mpegurl", referer);
                 }
-                if (normalizedType.equals("application/dash+xml")
-                        || looksLikeDash(body)) {
+                if (normalizedType.equals("application/dash+xml")) {
                     return new Result(finalUrl, "application/dash+xml", referer);
                 }
                 if (normalizedType.startsWith("video/")
                         || normalizedType.startsWith("audio/")) {
                     return new Result(finalUrl, contentType, referer);
+                }
+
+                String body = response.body() == null ? ""
+                        : response.peekBody(MAX_HTML_BYTES).string();
+                if (body.trim().startsWith("#EXTM3U")) {
+                    return new Result(finalUrl, "application/vnd.apple.mpegurl", referer);
+                }
+                if (looksLikeDash(body)) {
+                    return new Result(finalUrl, "application/dash+xml", referer);
                 }
 
                 boolean html = normalizedType.equals("text/html")
