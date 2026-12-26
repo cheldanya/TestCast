@@ -196,7 +196,8 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             // Some senders wrap the real URL in a JSON contentId and label the
             // wrapper application/json. Never pass that wrapper MIME to a media decoder.
             if (MediaUrl.isJsonMime(declaredMime)) declaredMime = "";
-            player.load(contentId, declaredMime, pendingStartMs, autoplay);
+            player.load(contentId, MediaUrl.playbackMimeType(contentId, declaredMime),
+                    pendingStartMs, autoplay);
             output.add(Outbound.to(senderId, status(requestId, true)));
             output.add(Outbound.broadcast(senderId, status(0, true)));
         } catch (RuntimeException failure) {

@@ -137,18 +137,14 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                     Log.i(TAG, "HTTP request " + request.method() + " "
                             + safeUrl(request.url()) + " headers=" + safeRequestHeaders(request.headers()));
                     Response response = chain.proceed(request);
-                    String bodyPreview = "";
-                    try {
-                        bodyPreview = sanitizeDiagnosticText(response.peekBody(2048).string())
-                                .replaceAll("[\\r\\n\\t]+", " ");
-                        if (bodyPreview.length() > 1000) bodyPreview = bodyPreview.substring(0, 1000);
-                    } catch (IOException ignored) { }
+                    long bodyBytes = response.body() == null
+                            ? -1L : response.body().contentLength();
                     Log.i(TAG, "HTTP response code=" + response.code()
                             + " url=" + safeUrl(response.request().url())
                             + " contentType=" + response.header("Content-Type")
-                            + " location=" + safeHeader(response.header("Location"))
+                            + " locationHost=" + safeHeaderHost(response.header("Location"))
                             + " server=" + response.header("Server")
-                            + " body=" + bodyPreview);
+                            + " bodyBytes=" + bodyBytes);
                     return response;
                 })
                 .build();
@@ -512,6 +508,15 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         return url.newBuilder().query(null).fragment(null).build().toString();
     }
 
+    private static String safeHeaderHost(String value) {
+        if (value == null || value.isEmpty()) return "";
+        HttpUrl url = HttpUrl.parse(value);
+        if (url == null) return "<present>";
+        String authority = url.scheme() + "://" + url.host();
+        int defaultPort = "https".equalsIgnoreCase(url.scheme()) ? 443 : 80;
+        return url.port() == defaultPort ? authority : authority + ":" + url.port();
+    }
+
     private static String safeHeader(String value) {
         return sanitizeDiagnosticText(value);
     }
@@ -523,7 +528,10 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
             String value = headers.get(name);
             if (value != null) {
                 if (result.length() > 0) result.append(", ");
-                result.append(name).append("=").append(safeHeader(value));
+                String safeValue = "Referer".equalsIgnoreCase(name)
+                        || "Origin".equalsIgnoreCase(name)
+                        ? safeHeaderHost(value) : safeHeader(value);
+                result.append(name).append("=").append(safeValue);
             }
         }
         return result.toString();
