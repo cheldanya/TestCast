@@ -425,8 +425,13 @@ public final class CastServer {
             }
         } finally {
             for (String sender : clientSenders) {
-                senderOutputs.remove(sender, output);
-                notifySenderDisconnected(sender);
+                // A reconnect may already have replaced this socket for the same
+                // logical senderId. Never let the old socket tear down the new session.
+                if (senderOutputs.remove(sender, output)) {
+                    handleSenderTransportClosed(sender, "socket-disconnected");
+                } else {
+                    Log.i(TAG, "Ignoring stale socket close for sender=" + sender);
+                }
             }
             sockets.remove(socket);
         }
@@ -472,6 +477,16 @@ public final class CastServer {
                 return replies;
             }
 
+            if (!MEDIA.equals(namespace) && !RECEIVER.equals(namespace)
+                    && !CONNECTION.equals(namespace)
+                    && ("STOP".equals(commandType) || "CLOSE".equals(commandType))) {
+                boolean accepted = stopSessionForSender(sender, request.optString("sessionId", ""),
+                        "other-namespace-" + commandType);
+                Log.i(TAG, "Sender " + commandType + " on namespace=" + namespace
+                        + " sender=" + sender + " accepted=" + accepted);
+                return replies;
+            }
+
             if (CONNECTION.equals(namespace)) {
                 String type = request.optString("type");
                 if ("CONNECT".equals(type)) {
@@ -479,10 +494,16 @@ public final class CastServer {
                             + " appId=" + (application == null ? "<none>" : application.appId));
                     notifySenderConnected(sender);
                     replies.add(text(responseSourceId(incoming), sender, CONNECTION, new JSONObject().put("type", "CONNECTED").toString()));
-                } else if ("CLOSE".equals(type)) {
-                    senderOutputs.remove(sender, output);
+                } else if ("CLOSE".equals(type) || "STOP".equals(type)) {
+                    boolean currentConnection = senderOutputs.remove(sender, output);
                     clientSenders.remove(sender);
-                    notifySenderDisconnected(sender);
+                    Log.i(TAG, "Sender " + type + " ns=" + namespace
+                            + " sender=" + sender + " currentConnection=" + currentConnection);
+                    if (currentConnection) {
+                        handleSenderTransportClosed(sender, "connection-" + type.toLowerCase(java.util.Locale.US));
+                    } else {
+                        Log.i(TAG, "Ignoring stale sender " + type + " for " + sender);
+                    }
                 }
                 return replies;
             }
@@ -516,21 +537,12 @@ public final class CastServer {
                                 .put("reason", "NOT_FOUND");
                         replies.add(text(sender, RECEIVER, error.toString()));
                     }
-                } else if (RECEIVER.equals(namespace) && "STOP".equals(type)) {
+                } else if (RECEIVER.equals(namespace)
+                        && ("STOP".equals(type) || "CLOSE".equals(type))) {
                     String sessionId = request.optString("sessionId", "");
-                    ApplicationSession current = application;
-                    boolean ownsSession = current != null
-                            && (sender.equals(current.launchingSenderId)
-                            || (!sessionId.isEmpty() && current.sessionId.equals(sessionId)));
-                    Log.i(TAG, "Receiver STOP sender=" + sender + " sessionId="
-                            + sessionId + " activeSession="
-                            + (current == null ? "<none>" : current.sessionId)
-                            + " owner=" + (current == null ? "<none>" : current.launchingSenderId)
-                            + " accepted=" + ownsSession);
-                    if (ownsSession) application = null;
-                    // STOP from the current Cast sender is authoritative even when
-                    // its sessionId is omitted or differs from our generated ID.
-                    if (ownsSession || current == null) sessionRouter.closeSession();
+                    boolean accepted = stopSessionForSender(sender, sessionId, "receiver-" + type);
+                    Log.i(TAG, "Receiver " + type + " sender=" + sender
+                            + " sessionId=" + sessionId + " accepted=" + accepted);
                     replies.add(receiverStatus(sender, requestId));
                 } else if (RECEIVER.equals(namespace) && "GET_DEVICE_INFO".equals(type)) {
                     replies.add(text(sender, RECEIVER, deviceInfo(requestId).toString()));
@@ -605,6 +617,32 @@ public final class CastServer {
             Log.w(TAG, "Could not handle " + namespace + " message", error);
         }
         return replies;
+    }
+
+    /**
+     * Treats an explicit sender stop or transport close as authoritative only
+     * when it belongs to the app launcher or the sender that loaded the active media.
+     */
+    private boolean stopSessionForSender(String sender, String sessionId, String reason) {
+        ApplicationSession current = application;
+        boolean ownsApplication = current != null
+                && (sender.equals(current.launchingSenderId)
+                || (!sessionId.isEmpty() && current.sessionId.equals(sessionId)));
+        boolean ownsPlayback = sessionRouter.isActiveSessionSender(sender);
+        boolean accepted = ownsApplication || ownsPlayback;
+        Log.i(TAG, "Cast stop request reason=" + reason + " sender=" + sender
+                + " appOwner=" + ownsApplication + " mediaOwner=" + ownsPlayback
+                + " accepted=" + accepted);
+        if (!accepted) return false;
+        if (ownsApplication) application = null;
+        sessionRouter.closeSession();
+        return true;
+    }
+
+    private void handleSenderTransportClosed(String sender, String reason) {
+        if (!stopSessionForSender(sender, "", reason)) {
+            notifySenderDisconnected(sender);
+        }
     }
 
     private void notifySenderConnected(String sender) {
