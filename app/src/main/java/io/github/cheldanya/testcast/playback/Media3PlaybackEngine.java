@@ -174,7 +174,6 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                         if ("Cookie".equalsIgnoreCase(name)) {
                             allowed = sameCookieScope;
                         } else if ("Authorization".equalsIgnoreCase(name)
-                                || "Origin".equalsIgnoreCase(name)
                                 || "Referer".equalsIgnoreCase(name)) {
                             allowed = sameOrigin;
                         }

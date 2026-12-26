@@ -322,9 +322,12 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         JSONObject cookies = (JSONObject) value;
         JSONArray names = cookies.names();
         if (names == null) return;
+        List<String> cookieNames = new ArrayList<>();
+        for (int i = 0; i < names.length(); i++) cookieNames.add(names.optString(i, ""));
+        Collections.sort(cookieNames);
         StringBuilder header = new StringBuilder();
-        for (int i = 0; i < names.length() && header.length() < 8192; i++) {
-            String name = names.optString(i, "");
+        for (String name : cookieNames) {
+            if (header.length() >= 8192) break;
             Object rawValue = cookies.opt(name);
             if (!name.matches("[A-Za-z0-9._-]{1,128}") || !(rawValue instanceof String)) continue;
             String cookieValue = ((String) rawValue).trim();
@@ -383,6 +386,18 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         if (canonical.isEmpty() || value.isEmpty() || value.length() > 8192
                 || value.contains(String.valueOf((char) 13))
                 || value.contains(String.valueOf((char) 10))) return;
+        if ("Origin".equals(canonical)) {
+            try {
+                java.net.URI origin = java.net.URI.create(value);
+                String scheme = origin.getScheme();
+                if (origin.getHost() == null || scheme == null
+                        || !("http".equalsIgnoreCase(scheme)
+                        || "https".equalsIgnoreCase(scheme))) return;
+                value = scheme.toLowerCase(Locale.US) + "://" + origin.getRawAuthority();
+            } catch (RuntimeException invalidOrigin) {
+                return;
+            }
+        }
         target.put(canonical, value);
     }
 

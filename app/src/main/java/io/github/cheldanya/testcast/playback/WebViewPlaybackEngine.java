@@ -336,7 +336,12 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
         navigationHeaders.remove("User-Agent");
         navigationHeaders.remove("Cookie");
         if (!sameHttpOrigin(url, cookieScopeUrl)) navigationHeaders.remove("Authorization");
-        if (!navigationHeaders.containsKey("Referer") && !fallbackPageUrl.isEmpty()) {
+        String suppliedReferer = navigationHeaders.get("Referer");
+        if (suppliedReferer != null) {
+            String referer = WebMediaResolver.safeReferer(suppliedReferer, url);
+            if (referer.isEmpty()) navigationHeaders.remove("Referer");
+            else navigationHeaders.put("Referer", referer);
+        } else if (!fallbackPageUrl.isEmpty()) {
             String referer = WebMediaResolver.safeReferer(fallbackPageUrl, url);
             if (!referer.isEmpty()) navigationHeaders.put("Referer", referer);
         }
