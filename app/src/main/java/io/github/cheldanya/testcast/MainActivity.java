@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
     private TextView dialStatus;
     private SwitchMaterial receiverSwitch;
     private SwitchMaterial proxySwitch;
+    private SwitchMaterial diagnosticsSwitch;
     private TextView logInfo;
     private TextView castJsonStatus;
     private static final int REQUEST_CAST_JSON = 4209;
@@ -183,7 +184,21 @@ public final class MainActivity extends Activity {
         loggingCard.setCardBackgroundColor(SURFACE);
         LinearLayout loggingBody = vertical(dp(9), dp(6), dp(9), dp(6));
         loggingCard.addView(loggingBody);
-        loggingBody.addView(text("Диагностика", 15, TEXT, true), matchWrap());
+        LinearLayout loggingTitleRow = new LinearLayout(this);
+        loggingTitleRow.setOrientation(LinearLayout.HORIZONTAL);
+        loggingTitleRow.setGravity(Gravity.CENTER_VERTICAL);
+        loggingTitleRow.addView(text("Диагностика", 15, TEXT, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
+        diagnosticsSwitch = new SwitchMaterial(this);
+        styleSwitchFocus(diagnosticsSwitch);
+        diagnosticsSwitch.setShowText(false);
+        diagnosticsSwitch.setMinHeight(dp(34));
+        diagnosticsSwitch.setFocusable(true);
+        diagnosticsSwitch.setContentDescription("Вести журнал диагностики");
+        diagnosticsSwitch.setChecked(settings.isDiagnosticLogEnabled());
+        loggingTitleRow.addView(diagnosticsSwitch, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        loggingBody.addView(loggingTitleRow, matchWrap());
         loggingBody.addView(text("Журнал TLS, Cast, DIAL и плеера",
                 11, SECONDARY, false), matchWrap());
         logInfo = text(DiagnosticFileLogger.getInstance(this).getLogPathLabel(),
@@ -290,6 +305,12 @@ public final class MainActivity extends Activity {
             } else {
                 sendToggle(ReceiverService.ACTION_SET_RECEIVERS, checked);
             }
+        });
+
+        diagnosticsSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingSwitches) return;
+            new ReceiverSettings(this).setDiagnosticLogEnabled(checked);
+            DiagnosticFileLogger.getInstance(this).setEnabled(checked);
         });
 
         proxySwitch.setOnCheckedChangeListener((button, checked) -> {
@@ -696,8 +717,12 @@ public final class MainActivity extends Activity {
         if (receiverService == null) return;
         updatingSwitches = true;
         receiverSwitch.setChecked(receiverService.isCastEnabled() && receiverService.isDialEnabled());
+        ReceiverSettings current = new ReceiverSettings(this);
         if (proxySwitch != null) {
-            proxySwitch.setChecked(new ReceiverSettings(this).isSocksProxyEnabled());
+            proxySwitch.setChecked(current.isSocksProxyEnabled());
+        }
+        if (diagnosticsSwitch != null) {
+            diagnosticsSwitch.setChecked(current.isDiagnosticLogEnabled());
         }
         updatingSwitches = false;
     }
