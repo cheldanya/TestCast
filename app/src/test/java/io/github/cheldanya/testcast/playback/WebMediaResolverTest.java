@@ -9,7 +9,7 @@ import org.junit.Test;
 import java.io.IOException;
 import java.net.URI;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.*;
 
 public final class WebMediaResolverTest {
     @Test
@@ -28,8 +28,7 @@ public final class WebMediaResolverTest {
             WebMediaResolver.Result result = WebMediaResolver.resolve(
                     new OkHttpClient(), page, "TestCast");
 
-            assertEquals(server.url("/asset.mp4").toString().replace("/asset.mp4", "/embed"),
-                    result.url);
+            assertEquals(server.url("/embed").toString(), result.url);
             assertEquals(page, result.referer);
             RecordedRequest first = server.takeRequest();
             RecordedRequest second = server.takeRequest();
