@@ -30,11 +30,13 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.Tracks;
 
 import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.PlayerView;
 
 import io.github.cheldanya.testcast.runtime.ReceiverService;
 
 /** Full-screen Cast playback surface; the foreground service owns the player. */
+@UnstableApi
 public final class CastPlaybackActivity extends ComponentActivity {
     private static volatile CastPlaybackActivity current;
     private PlayerView playerView;
