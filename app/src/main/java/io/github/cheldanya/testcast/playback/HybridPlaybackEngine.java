@@ -1,11 +1,13 @@
 package io.github.cheldanya.testcast.playback;
 
 import io.github.cheldanya.testcast.cast.MediaUrl;
+import androidx.media3.common.util.UnstableApi;
 
 /**
  * Selects Media3 for direct media and WebView for HTML receiver pages.
  * The two backends share one Cast-facing playback contract.
  */
+@UnstableApi
 public final class HybridPlaybackEngine implements PlaybackEngine {
     public interface BackendListener {
         void onBackendChanged(PlaybackEngine backend);
