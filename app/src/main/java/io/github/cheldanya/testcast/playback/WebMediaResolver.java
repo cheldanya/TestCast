@@ -78,26 +78,32 @@ final class WebMediaResolver {
 
                 if (normalizedType.equals("application/vnd.apple.mpegurl")
                         || normalizedType.equals("application/x-mpegurl")) {
-                    return new Result(finalUrl, "application/vnd.apple.mpegurl", referer);
+                    return new Result(finalUrl, "application/vnd.apple.mpegurl",
+                            safeReferer(referer, finalUrl));
                 }
                 if (normalizedType.equals("application/dash+xml")) {
-                    return new Result(finalUrl, "application/dash+xml", referer);
+                    return new Result(finalUrl, "application/dash+xml",
+                            safeReferer(referer, finalUrl));
                 }
                 if (normalizedType.equals("application/vnd.ms-sstr+xml")) {
-                    return new Result(finalUrl, "application/vnd.ms-sstr+xml", referer);
+                    return new Result(finalUrl, "application/vnd.ms-sstr+xml",
+                            safeReferer(referer, finalUrl));
                 }
                 if (normalizedType.startsWith("video/")
                         || normalizedType.startsWith("audio/")) {
-                    return new Result(finalUrl, contentType, referer);
+                    return new Result(finalUrl, contentType,
+                            safeReferer(referer, finalUrl));
                 }
 
                 String body = response.body() == null ? ""
                         : response.peekBody(MAX_HTML_BYTES).string();
                 if (body.trim().startsWith("#EXTM3U")) {
-                    return new Result(finalUrl, "application/vnd.apple.mpegurl", referer);
+                    return new Result(finalUrl, "application/vnd.apple.mpegurl",
+                            safeReferer(referer, finalUrl));
                 }
                 if (looksLikeDash(body)) {
-                    return new Result(finalUrl, "application/dash+xml", referer);
+                    return new Result(finalUrl, "application/dash+xml",
+                            safeReferer(referer, finalUrl));
                 }
 
                 boolean html = normalizedType.equals("text/html")
@@ -107,20 +113,22 @@ final class WebMediaResolver {
                 if (!html) {
                     // Unknown extensionless URLs and octet-stream endpoints are left
                     // for Media3's extractor sniffing rather than guessed as HTML.
-                    return new Result(finalUrl, contentType, referer);
+                    return new Result(finalUrl, contentType,
+                            safeReferer(referer, finalUrl));
                 }
 
                 Candidates candidates = extractCandidates(body, URI.create(finalUrl));
                 if (!candidates.mediaUrl.isEmpty()) {
                     String mime = MediaUrl.playbackMimeType(candidates.mediaUrl, "");
-                    return new Result(candidates.mediaUrl, mime, finalUrl);
+                    return new Result(candidates.mediaUrl, mime,
+                            safeReferer(finalUrl, candidates.mediaUrl));
                 }
                 if (candidates.iframeUrl.isEmpty()) {
                     throw new IOException("HTML page has no static video/source/iframe URL; "
                             + "JavaScript-only or DRM players need a browser receiver");
                 }
 
-                referer = finalUrl;
+                referer = safeReferer(finalUrl, candidates.iframeUrl);
                 current = httpUri(candidates.iframeUrl);
             }
         }
@@ -233,6 +241,32 @@ final class WebMediaResolver {
         if (body == null) return false;
         String value = body.toLowerCase(Locale.US);
         return value.contains("<mpd") && value.contains("xmlns");
+    }
+
+    /**
+     * Match browser referrer policy: retain the full URL on the same origin,
+     * but never forward path/query tokens to a different host.
+     */
+    static String safeReferer(String sourcePage, String destinationUrl) {
+        if (sourcePage == null || sourcePage.isEmpty()) return "";
+        try {
+            URI source = URI.create(sourcePage);
+            URI destination = destinationUrl == null || destinationUrl.isEmpty()
+                    ? null : URI.create(destinationUrl);
+            if (destination == null || source.getHost() == null) return "";
+            boolean sameOrigin = source.getScheme().equalsIgnoreCase(destination.getScheme())
+                    && source.getHost().equalsIgnoreCase(destination.getHost())
+                    && effectivePort(source) == effectivePort(destination);
+            if (sameOrigin) return sourcePage;
+            return source.getScheme() + "://" + source.getRawAuthority() + "/";
+        } catch (RuntimeException invalid) {
+            return "";
+        }
+    }
+
+    private static int effectivePort(URI uri) {
+        if (uri.getPort() >= 0) return uri.getPort();
+        return "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
     }
 
     private static String safeHost(String value) {
