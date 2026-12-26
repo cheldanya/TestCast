@@ -2,6 +2,15 @@ plugins {
     id("com.android.application")
 }
 
+val releaseStoreFilePath = System.getenv("RELEASE_STORE_FILE")
+val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+val releaseSigningConfigured = !releaseStoreFilePath.isNullOrBlank()
+        && !releaseStorePassword.isNullOrBlank()
+        && !releaseKeyAlias.isNullOrBlank()
+        && !releaseKeyPassword.isNullOrBlank()
+
 android {
     namespace = "io.github.cheldanya.testcast"
     compileSdk = 36
@@ -10,9 +19,20 @@ android {
         applicationId = "io.github.cheldanya.testcast"
         minSdk = 23
         targetSdk = 36
-        versionCode = 45
-        versionName = "0.7.8"
+        versionCode = 90
+        versionName = "0.9.0"
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+    }
+
+    if (releaseSigningConfigured) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseStoreFilePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -22,6 +42,13 @@ android {
             // a previously signed receiver and lose its imported credentials.
             applicationIdSuffix = ".preview"
             versionNameSuffix = "-preview"
+        }
+        getByName("release") {
+            // The release variant uses the main package ID (no .preview suffix).
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isMinifyEnabled = false
         }
     }
 
