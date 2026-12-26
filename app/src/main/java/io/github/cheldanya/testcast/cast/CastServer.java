@@ -518,6 +518,11 @@ public final class CastServer {
                     Log.i(TAG, "Receiver LAUNCH appId=" + appId + " sender=" + sender);
                     if (isSupportedApp(appId)) {
                         application = new ApplicationSession(appId, sender);
+                        // Mirror the platform receiver's launch handshake: publish the
+                        // running application route, acknowledge LAUNCH, then answer the
+                        // launch request with the same route. Some senders disconnect if
+                        // they receive only the acknowledgement before the app status.
+                        replies.add(receiverStatus(sender, 0));
                         JSONObject launchStatus = new JSONObject()
                                 .put("responseType", "LAUNCH_STATUS")
                                 .put("type", "LAUNCH_STATUS")
@@ -525,7 +530,6 @@ public final class CastServer {
                                 .put("status", "USER_ALLOWED");
                         replies.add(text(responseSourceId(incoming), sender,
                                 RECEIVER, launchStatus.toString()));
-                        // Publish the app transportId/sessionId before app messages are routed.
                         replies.add(receiverStatus(sender, requestId));
                     } else {
                         JSONObject error = new JSONObject()
