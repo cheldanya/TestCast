@@ -238,7 +238,7 @@ final class WebMediaResolver {
                     raw = attributes.containsKey("content") ? attributes.get("content") : "";
                     declaredType = videoMetaMimeType;
                 } else if (isAudioMetaKey(key)) {
-                    raw = attributes.getOrDefault("content", "");
+                    raw = attributes.containsKey("content") ? attributes.get("content") : "";
                     declaredType = audioMetaMimeType;
                 } else {
                     continue;
