@@ -47,4 +47,29 @@ public final class WebMediaResolverTest {
                 WebMediaResolver.findStaticMediaUrl(html,
                         URI.create("https://site.example/watch")));
     }
+    @Test
+    public void resolvesUnquotedAndDataFileVideoAttributes() {
+        String html = "<video data-file=https://cdn.example/live.m3u8 controls></video>";
+        assertEquals("https://cdn.example/live.m3u8",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/watch")));
+    }
+
+    @Test
+    public void resolvesSrcsetWhenVideoSourceHasNoSrc() {
+        String html = "<video><source srcset='https://cdn.example/low.mp4 480w, "
+                + "https://cdn.example/high.mp4 1080w'></video>";
+        assertEquals("https://cdn.example/low.mp4",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/watch")));
+    }
+
+    @Test
+    public void resolvesExtensionlessSourceUsingDeclaredMimeType() {
+        String html = "<video><source src='/stream?id=7' type='video/mp4'></video>";
+        assertEquals("https://site.example/stream?id=7",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/watch")));
+    }
+
 }
