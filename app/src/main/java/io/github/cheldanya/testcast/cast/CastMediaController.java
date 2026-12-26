@@ -240,7 +240,7 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             if (canonical.isEmpty() || !(rawValue instanceof String)) continue;
             String value = ((String) rawValue).trim();
             if (value.isEmpty() || value.length() > 8192
-                    || value.indexOf('\\r') >= 0 || value.indexOf('\\n') >= 0) continue;
+                    || value.contains(String.valueOf((char) 13))
             target.put(canonical, value);
         }
     }
