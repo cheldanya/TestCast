@@ -645,7 +645,7 @@ public final class CastServer {
     }
 
     private void handleSenderTransportClosed(String sender, String reason) {
-        if (!stopSessionForSender(sender, "", reason)) {
+        if (!stopSessionForSender(sender, "", reason, false)) {
             notifySenderDisconnected(sender);
         }
     }
