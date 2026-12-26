@@ -63,8 +63,7 @@ public final class MainActivity extends Activity {
     private TextView runtimeStatus;
     private TextView castStatus;
     private TextView dialStatus;
-    private SwitchMaterial castSwitch;
-    private SwitchMaterial dialSwitch;
+    private SwitchMaterial receiverSwitch;
     private SwitchMaterial proxySwitch;
     private TextView logInfo;
     private TextView castJsonStatus;
@@ -123,26 +122,16 @@ public final class MainActivity extends Activity {
         root.addView(content, contentParams);
 
         LinearLayout protocols = new LinearLayout(this);
-        protocols.setOrientation(LinearLayout.HORIZONTAL);
+        protocols.setOrientation(LinearLayout.VERTICAL);
         protocols.setGravity(Gravity.TOP);
         content.addView(protocols, matchWrap());
 
-        castSwitch = new SwitchMaterial(this);
-        dialSwitch = new SwitchMaterial(this);
-
-        LinearLayout.LayoutParams castParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        castParams.rightMargin = dp(4);
+        receiverSwitch = new SwitchMaterial(this);
         protocols.addView(buildProtocolCard(
-                "Cast", "TLS :8009 · DNS-SD",
-                "Приём медиапотоков с телефона", castSwitch, true), castParams);
-
-        LinearLayout.LayoutParams dialParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        dialParams.leftMargin = dp(4);
-        protocols.addView(buildProtocolCard(
-                "Tube Dial", "HTTP :8008 · SSDP :1900",
-                "Обнаружение и запуск YouTube", dialSwitch, false), dialParams);
+                "TestCast · общий приёмник",
+                "Cast V2 :8009 · YouTube DIAL :8008",
+                "Видео и аудио — через Cast, YouTube — через DIAL",
+                receiverSwitch, true), matchWrap());
 
         // Offset two-column layout: diagnostics sits directly below SOCKS5 on the left,
         // while receiver state and Cast identity form the right column.
@@ -290,26 +279,16 @@ public final class MainActivity extends Activity {
 
 
 
-        castSwitch.setChecked(settings.isCastEnabled());
-        dialSwitch.setChecked(settings.isDialEnabled());
+        receiverSwitch.setChecked(settings.isCastEnabled() || settings.isDialEnabled());
         setContentView(root);
-        castSwitch.setOnCheckedChangeListener((button, checked) -> {
+        receiverSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (updatingSwitches) return;
             if (receiverService != null) {
-                receiverService.setCastEnabled(checked);
+                receiverService.setReceiversEnabled(checked);
+                syncSwitches();
                 refreshStatus();
             } else {
-                sendToggle(ReceiverService.ACTION_SET_CAST, checked);
-            }
-        });
-
-        dialSwitch.setOnCheckedChangeListener((button, checked) -> {
-            if (updatingSwitches) return;
-            if (receiverService != null) {
-                receiverService.setDialEnabled(checked);
-                refreshStatus();
-            } else {
-                sendToggle(ReceiverService.ACTION_SET_DIAL, checked);
+                sendToggle(ReceiverService.ACTION_SET_RECEIVERS, checked);
             }
         });
 
@@ -323,8 +302,8 @@ public final class MainActivity extends Activity {
                     : "SOCKS5 выключен", Toast.LENGTH_SHORT).show();
         });
         proxyConfigure.setOnClickListener(v -> showProxySettingsDialog());
-        castSwitch.setFocusable(true);
-        castSwitch.requestFocus();
+        receiverSwitch.setFocusable(true);
+        receiverSwitch.requestFocus();
     }
 
     private View buildHeader() {
@@ -716,8 +695,7 @@ public final class MainActivity extends Activity {
     private void syncSwitches() {
         if (receiverService == null) return;
         updatingSwitches = true;
-        castSwitch.setChecked(receiverService.isCastEnabled());
-        dialSwitch.setChecked(receiverService.isDialEnabled());
+        receiverSwitch.setChecked(receiverService.isCastEnabled() || receiverService.isDialEnabled());
         if (proxySwitch != null) {
             proxySwitch.setChecked(new ReceiverSettings(this).isSocksProxyEnabled());
         }
