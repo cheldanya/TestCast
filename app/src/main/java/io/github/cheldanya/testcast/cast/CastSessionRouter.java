@@ -14,10 +14,25 @@ public final class CastSessionRouter {
     public static final String SYSTEM_NAMESPACE = "urn:x-cast:com.google.cast.system";
 
     private final CastMediaController controller;
+    private final Runnable sessionClosedListener;
     private final Set<String> senders = new LinkedHashSet<>();
 
     public CastSessionRouter(CastMediaController controller) {
+        this(controller, null);
+    }
+
+    public CastSessionRouter(CastMediaController controller, Runnable sessionClosedListener) {
         this.controller = controller;
+        this.sessionClosedListener = sessionClosedListener;
+    }
+
+    private void notifySessionClosed() {
+        if (sessionClosedListener == null) return;
+        try {
+            sessionClosedListener.run();
+        } catch (RuntimeException ignored) {
+            // The UI can disappear while a network callback is closing the session.
+        }
     }
 
     /**
@@ -39,10 +54,12 @@ public final class CastSessionRouter {
             if (!MEDIA_NAMESPACE.equals(namespace)) return output;
             if (!controller.isActive() && !isLoadRequest(data)) return output;
             if (!senderId.isEmpty()) senders.add(senderId);
+            boolean wasActive = controller.isActive();
 
             for (CastMediaController.Outbound response : controller.handle(senderId, data)) {
                 output.addAll(wrap(response));
             }
+            if (wasActive && !controller.isActive()) notifySessionClosed();
         } catch (JSONException ignored) {
             // Invalid envelopes are ignored; transport diagnostics are logged by the caller.
         }
@@ -52,21 +69,27 @@ public final class CastSessionRouter {
     public synchronized List<String> onPlaybackChanged(io.github.cheldanya.testcast.playback.PlaybackEngine.State state,
                                                          String errorMessage) {
         List<String> output = new ArrayList<>();
+        boolean wasActive = controller.isActive();
         for (CastMediaController.Outbound response : controller.onPlaybackStateChanged(state, errorMessage)) {
             output.addAll(wrap(response));
         }
+        if (wasActive && !controller.isActive()) notifySessionClosed();
         return output;
     }
 
     public synchronized List<String> tick() {
         List<String> output = new ArrayList<>();
+        boolean wasActive = controller.isActive();
         for (CastMediaController.Outbound response : controller.tick()) output.addAll(wrap(response));
+        if (wasActive && !controller.isActive()) notifySessionClosed();
         return output;
     }
 
     public synchronized void closeSession() {
+        boolean wasActive = controller.isActive();
         controller.onSessionClosed();
         senders.clear();
+        if (wasActive) notifySessionClosed();
     }
 
     private List<String> wrap(CastMediaController.Outbound response) {
@@ -93,9 +116,7 @@ public final class CastSessionRouter {
                 senders.add(senderId);
             } else if ("senderdisconnected".equalsIgnoreCase(type)) {
                 senders.remove(senderId);
-                if (controller.onSenderDisconnected(senderId)) {
-                    // ExoPlayer transitions to IDLE; CastPlaybackActivity closes its surface.
-                }
+                if (controller.onSenderDisconnected(senderId)) notifySessionClosed();
             }
         } catch (JSONException ignored) { }
     }
