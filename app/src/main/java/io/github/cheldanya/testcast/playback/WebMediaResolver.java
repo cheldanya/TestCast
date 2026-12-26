@@ -28,7 +28,7 @@ final class WebMediaResolver {
     private static final int MAX_HTML_BYTES = 128 * 1024;
     private static final int MAX_IFRAME_DEPTH = 2;
     private static final Pattern TAG_PATTERN = Pattern.compile(
-            "(?is)<(video|audio|source|iframe|meta)\\b([^>]*)>");
+            "(?is)<([a-z][a-z0-9:-]*)\\b([^>]*)>");
     private static final Pattern ATTRIBUTE_PATTERN = Pattern.compile(
             "(?is)\\b([a-z_:][-a-z0-9_:.]*)\\s*=\\s*(?:\\\"([^\\\"]*)\\\"|'([^']*)'|([^\\s>]+))");
 
@@ -244,21 +244,41 @@ final class WebMediaResolver {
                     continue;
                 }
             } else {
-                String[] sourceAttributes = {
-                        "src", "data-src", "data-file", "data-hls", "data-video"
-                };
-                for (String name : sourceAttributes) {
-                    String candidate = attributes.get(name);
-                    if (candidate != null && !candidate.trim().isEmpty()) {
-                        raw = candidate.trim();
-                        break;
+                boolean iframeElement = "iframe".equals(tag);
+                boolean objectElement = "object".equals(tag);
+                boolean explicitMediaElement = "video".equals(tag) || "audio".equals(tag)
+                        || "source".equals(tag) || "embed".equals(tag)
+                        || objectElement || iframeElement;
+
+                // <object> uses data= rather than src=. Embedded media players
+                // often expose their actual stream through these data-* fields.
+                if (objectElement) {
+                    String candidate = attributes.get("data");
+                    if (candidate != null) raw = candidate;
+                }
+
+                String[] sourceAttributes = explicitMediaElement
+                        ? new String[]{"src", "data-src", "data-file", "data-hls",
+                                "data-video", "data-video-url", "data-stream", "data-url"}
+                        : new String[]{"data-hls", "data-video", "data-video-url",
+                                "data-stream", "data-file", "data-src", "data-url"};
+                if (raw.isEmpty()) {
+                    for (String name : sourceAttributes) {
+                        String candidate = attributes.get(name);
+                        if (candidate != null && !candidate.trim().isEmpty()) {
+                            raw = candidate.trim();
+                            break;
+                        }
                     }
                 }
-                if (raw.isEmpty()) {
+
+                // Generic containers are accepted only when their URL or MIME
+                // identifies media. This avoids treating arbitrary page links,
+                // image lazy-load URLs or analytics endpoints as video sources.
+                if (raw.isEmpty() && ("video".equals(tag) || "audio".equals(tag)
+                        || "source".equals(tag) || "embed".equals(tag))) {
                     String srcset = attributes.get("srcset");
                     if (srcset != null && !srcset.trim().isEmpty()) {
-                        // Use the first candidate deterministically when there is
-                        // no explicit source URL; descriptors are not part of URL.
                         String firstCandidate = srcset.trim().split("\\s*,\\s*", 2)[0];
                         raw = firstCandidate.split("\\s+", 2)[0];
                     }
@@ -276,14 +296,18 @@ final class WebMediaResolver {
                     || kind == MediaUrl.Handler.VIDEO
                     || kind == MediaUrl.Handler.AUDIO;
 
-            if ("iframe".equals(tag) || kind == MediaUrl.Handler.WEB_PAGE) {
+            if (("iframe".equals(tag) && !recognizedMedia)
+                    || ("object".equals(tag) && kind == MediaUrl.Handler.WEB_PAGE)) {
                 if (result.iframeUrl.isEmpty()) result.iframeUrl = resolved;
             } else if (recognizedMedia && result.mediaUrl.isEmpty()) {
                 result.mediaUrl = resolved;
                 result.mediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
-            } else if (unknownMediaCandidate.isEmpty()) {
-                // Keep extensionless metadata/source URLs as media candidates.
-                // They are not iframe pages unless their URL/MIME says so.
+            } else if (unknownMediaCandidate.isEmpty()
+                    && ("video".equals(tag) || "audio".equals(tag)
+                    || "source".equals(tag) || "embed".equals(tag)
+                    || "object".equals(tag))) {
+                // Keep extensionless candidates only from actual media elements.
+                // Generic data-* attributes must identify media by extension or MIME.
                 unknownMediaCandidate = resolved;
                 unknownMediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
             }

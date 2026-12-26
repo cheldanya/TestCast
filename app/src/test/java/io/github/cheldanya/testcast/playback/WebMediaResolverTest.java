@@ -227,4 +227,46 @@ public final class WebMediaResolverTest {
                         URI.create("https://site.example/watch")));
     }
 
+    @Test
+    public void resolvesEmbedElementWithDeclaredMimeType() {
+        String html = "<embed src='/asset?id=9' type='video/webm'>";
+        WebMediaResolver.Result result = WebMediaResolver.findStaticMedia(html,
+                URI.create("https://site.example/watch"));
+        assertEquals("https://site.example/asset?id=9", result.url);
+        assertEquals("video/webm", result.mimeType);
+    }
+
+    @Test
+    public void resolvesObjectDataAttributeAsTypedMedia() {
+        String html = "<object data='/media?id=4' type='video/mp4'></object>";
+        WebMediaResolver.Result result = WebMediaResolver.findStaticMedia(html,
+                URI.create("https://site.example/watch"));
+        assertEquals("https://site.example/media?id=4", result.url);
+        assertEquals("video/mp4", result.mimeType);
+    }
+
+    @Test
+    public void resolvesGenericPlayerContainerOnlyWhenItLooksLikeMedia() {
+        String html = "<div data-url='/ordinary/watch'></div>"
+                + "<div data-video-url='https://cdn.example/stream.mp4'></div>";
+        assertEquals("https://cdn.example/stream.mp4",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/page")));
+    }
+
+    @Test
+    public void doesNotTreatUnknownGenericDataUrlAsMedia() {
+        String html = "<div data-url='/watch?id=2'></div>"
+                + "<section data-src='/image?id=3'></section>";
+        assertEquals("", WebMediaResolver.findStaticMediaUrl(html,
+                URI.create("https://site.example/page")));
+    }
+
+    @Test
+    public void iframePointingDirectlyToMediaIsNotFetchedAsHtml() {
+        String html = "<iframe src='https://cdn.example/video.mp4'></iframe>";
+        assertEquals("https://cdn.example/video.mp4",
+                WebMediaResolver.findStaticMediaUrl(html,
+                        URI.create("https://site.example/watch")));
+    }
 }

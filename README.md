@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.6.9)
+## Current implementation (0.6.10)
 
 | Component | Current implementation |
 |---|---|
@@ -14,13 +14,20 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | Cast discovery | Android NSD base registration plus the four reference subtype PTR advertisements and wildcard replies to any valid _googlecast._tcp subtype browse; full Cast TXT identity |
 | Cast session routing | Bootstrap receiver ID and per-app transport ID routing |
 | Cast control | Heartbeat, connection, receiver status, launch/stop and media namespace; valid unknown app IDs use the generic `CrKey` fallback |
-| Playback | Media3 / ExoPlayer with asynchronous state callbacks, software-first decoding with hardware fallback and container sniffing for ambiguous URLs |
+| Playback | Media3 / ExoPlayer with asynchronous state callbacks, software-first decoding with hardware fallback, container sniffing, and expanded static HTML media extraction |
 | YouTube DIAL | SSDP discovery and HTTP lifecycle on TCP/8008; forwards the complete DIAL payload and `additionalDataUrl` into an embedded YouTube TV WebView |
 | Runtime | Independent Cast / YouTube DIAL switches, foreground service, overlay-permission request and rediscovery after network-interface changes |
 | Port recovery | On bind conflicts, optional root-assisted release of TCP/8008, TCP/8009 or UDP/1900 owners limited to third-party app processes |
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.6.10
+
+- Expanded static media extraction to `embed` and `object` elements, including `object[data]` and declared MIME types.
+- Added support for common player-container attributes such as `data-video-url`, `data-stream`, and `data-url`, while accepting generic-container candidates only when the URL or MIME identifies media.
+- Fixed iframe wrappers that point directly to a media URL so the resolver selects the stream instead of unnecessarily requesting it as an HTML page.
+- Added regression tests for embed/object sources, generic-container false positives, and direct-media iframes.
 
 ## 0.6.9
 
