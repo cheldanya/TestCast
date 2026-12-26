@@ -519,11 +519,18 @@ public final class CastServer {
                 } else if (RECEIVER.equals(namespace) && "STOP".equals(type)) {
                     String sessionId = request.optString("sessionId", "");
                     ApplicationSession current = application;
-                    if (current != null && (sessionId.isEmpty()
-                            || current.sessionId.equals(sessionId))) {
-                        application = null;
-                        sessionRouter.closeSession();
-                    }
+                    boolean ownsSession = current != null
+                            && (sender.equals(current.launchingSenderId)
+                            || (!sessionId.isEmpty() && current.sessionId.equals(sessionId)));
+                    Log.i(TAG, "Receiver STOP sender=" + sender + " sessionId="
+                            + sessionId + " activeSession="
+                            + (current == null ? "<none>" : current.sessionId)
+                            + " owner=" + (current == null ? "<none>" : current.launchingSenderId)
+                            + " accepted=" + ownsSession);
+                    if (ownsSession) application = null;
+                    // STOP from the current Cast sender is authoritative even when
+                    // its sessionId is omitted or differs from our generated ID.
+                    if (ownsSession || current == null) sessionRouter.closeSession();
                     replies.add(receiverStatus(sender, requestId));
                 } else if (RECEIVER.equals(namespace) && "GET_DEVICE_INFO".equals(type)) {
                     replies.add(text(sender, RECEIVER, deviceInfo(requestId).toString()));
