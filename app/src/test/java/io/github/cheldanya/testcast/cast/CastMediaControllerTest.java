@@ -102,6 +102,24 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void loadAcceptsWvcAndroidMediaHttpHeadersBundleKey() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject media = new JSONObject()
+                .put("contentId", "https://cdn.example/stream.m3u8")
+                .put("contentType", "application/vnd.apple.mpegurl")
+                .put("customData", new JSONObject()
+                        .put("android.media.intent.extra.HTTP_HEADERS", new JSONArray()
+                                .put("Referer").put("https://site.example/watch/5")
+                                .put("Cookie").put("session=abc")));
+        controller.handle("sender-wvc", new JSONObject().put("type", "LOAD")
+                .put("requestId", 76).put("media", media).toString());
+        assertEquals("https://site.example/watch/5", player.fallbackPageUrl);
+        assertEquals("session=abc", player.loadedHeaders.get("Cookie"));
+        assertEquals("https://site.example/watch/5", player.loadedHeaders.get("Referer"));
+    }
+
+    @Test
     public void htmlContentIdIsPassedToPlaybackAsAFullPage() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);

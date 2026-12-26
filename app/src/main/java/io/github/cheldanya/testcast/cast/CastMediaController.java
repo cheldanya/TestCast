@@ -236,12 +236,34 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             String key = names.optString(i, "");
             Object value = source.opt(key);
             String normalized = key.toLowerCase(Locale.US);
-            if ("headers".equals(normalized) || "requestheaders".equals(normalized)
-                    || "httpheaders".equals(normalized)) {
+            if (isHeaderContainerKey(normalized)) {
                 if (value instanceof JSONObject) copyHeaderObject(target, (JSONObject) value);
                 else if (value instanceof JSONArray) copyHeaderArray(target, (JSONArray) value);
             }
-            if (value instanceof JSONObject) copyHeaderContainers(target, (JSONObject) value, depth + 1);
+            if (value instanceof JSONObject) {
+                copyHeaderContainers(target, (JSONObject) value, depth + 1);
+            } else if (value instanceof JSONArray) {
+                copyNestedHeaderArrays(target, (JSONArray) value, depth + 1);
+            }
+        }
+    }
+
+    private static boolean isHeaderContainerKey(String key) {
+        return "headers".equals(key) || "requestheaders".equals(key)
+                || "httpheaders".equals(key)
+                || "android.media.intent.extra.http_headers".equals(key)
+                || "android.media.intent.extra.httpheaders".equals(key);
+    }
+
+    private static void copyNestedHeaderArrays(Map<String, String> target, JSONArray source, int depth) {
+        if (source == null || depth > 3 || target.size() >= 16) return;
+        for (int i = 0; i < source.length() && target.size() < 16; i++) {
+            Object value = source.opt(i);
+            if (value instanceof JSONObject) {
+                copyHeaderContainers(target, (JSONObject) value, depth + 1);
+            } else if (value instanceof JSONArray) {
+                copyNestedHeaderArrays(target, (JSONArray) value, depth + 1);
+            }
         }
     }
 
