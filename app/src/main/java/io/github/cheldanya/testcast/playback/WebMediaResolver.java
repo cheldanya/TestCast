@@ -76,8 +76,8 @@ final class WebMediaResolver {
                 String contentType = response.header("Content-Type", "");
                 String normalizedType = MediaUrl.normalizeMime(contentType);
 
-                if (normalizedType.equals("application/vnd.apple.mpegurl")
-                        || normalizedType.equals("application/x-mpegurl")) {
+                if (MediaUrl.isHlsMime(normalizedType)
+                        || MediaUrl.handler(finalUrl, contentType) == MediaUrl.Handler.HLS) {
                     return new Result(finalUrl, "application/vnd.apple.mpegurl",
                             safeReferer(referer, finalUrl));
                 }
