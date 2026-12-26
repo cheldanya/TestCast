@@ -14,6 +14,14 @@ public final class CastServerAppAvailabilityTest {
     }
 
     @Test
+    public void youtubeApplicationsAreHandledByDialInsteadOfCast() {
+        assertFalse(CastServer.isSupportedApp("YouTube"));
+        assertFalse(CastServer.isSupportedApp("233637DE"));
+        assertFalse(CastServer.isSupportedApp("07A4434E"));
+        assertFalse(CastServer.isSupportedApp("CFE7FEDA"));
+    }
+
+    @Test
     public void malformedAndReservedTransportIdsAreNotApplications() {
         assertFalse(CastServer.isSupportedApp(""));
         assertFalse(CastServer.isSupportedApp("bad app id"));
