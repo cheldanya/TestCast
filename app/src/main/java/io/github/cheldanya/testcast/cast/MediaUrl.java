@@ -21,9 +21,7 @@ public final class MediaUrl {
                 || lowerUrl.matches("(?s)^https?://.*/[^?#]*\\.(html?|xhtml)(?:[?#].*)?$")) {
             return Handler.WEB_PAGE;
         }
-        if (mime.equals("application/vnd.apple.mpegurl")
-                || mime.equals("application/x-mpegurl")
-                || mime.equals("audio/mpegurl")) return Handler.HLS;
+        if (isHlsMime(mime)) return Handler.HLS;
         if (mime.equals("application/dash+xml")) return Handler.DASH;
         if (mime.equals("application/vnd.ms-sstr+xml")) return Handler.SMOOTH_STREAMING;
         if (mime.startsWith("video/")) return Handler.VIDEO;
@@ -49,6 +47,18 @@ public final class MediaUrl {
         } catch (IllegalArgumentException ignored) {
             return false;
         }
+    }
+
+    public static boolean isHlsMime(String value) {
+        String mime = normalizeMime(value);
+        return mime.equals("application/vnd.apple.mpegurl")
+                || mime.equals("application/x-mpegurl")
+                || mime.equals("application/mpegurl")
+                || mime.equals("audio/mpegurl")
+                || mime.equals("audio/x-mpegurl")
+                || mime.equals("application/x-mpegURL".toLowerCase(Locale.US))
+                || mime.equals("application/m3u8")
+                || mime.equals("audio/m3u8");
     }
 
     public static String normalizeMime(String value) {
@@ -96,6 +106,7 @@ public final class MediaUrl {
         int parameters = normalized.indexOf(';');
         if (parameters >= 0) normalized = normalized.substring(0, parameters).trim();
 
+        if (isHlsMime(normalized)) return "application/vnd.apple.mpegurl";
         if (normalized.isEmpty()
                 || "audio/x-matroska".equals(normalized)
                 || "application/octet-stream".equals(normalized)
