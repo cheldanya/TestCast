@@ -105,7 +105,7 @@ public final class MediaUrl {
         int parameters = normalized.indexOf(';');
         if (parameters >= 0) normalized = normalized.substring(0, parameters).trim();
 
-        if (isHlsMime(normalized)) return "application/vnd.apple.mpegurl";
+        if (isHlsMime(normalized)) return "application/x-mpegURL";
         if (normalized.isEmpty()
                 || "audio/x-matroska".equals(normalized)
                 || "application/octet-stream".equals(normalized)
@@ -124,7 +124,7 @@ public final class MediaUrl {
             String path = uri.getPath();
             if (path == null) return "";
             String lower = path.toLowerCase(Locale.US);
-            if (lower.endsWith(".m3u8")) return "application/vnd.apple.mpegurl";
+            if (lower.endsWith(".m3u8")) return "application/x-mpegURL";
             if (lower.endsWith(".mpd")) return "application/dash+xml";
             if (lower.endsWith(".ism") || lower.endsWith(".ism/manifest")
                     || lower.contains(".ism/manifest(")) return "application/vnd.ms-sstr+xml";
