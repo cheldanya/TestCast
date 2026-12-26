@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.7.8)
+## Current implementation (0.9.0 prerelease)
 
 | Component | Current implementation |
 |---|---|
@@ -21,6 +21,15 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.9.0 prerelease
+
+- Correct the VK Cast app ID `07A4434E`: it is no longer misclassified as YouTube/DIAL and is handled by the generic Cast receiver fallback.
+- Advertise the Connect SDK custom namespace used by clients such as Web Video Caster; diagnostics record only message types and JSON key names.
+- Forward a bounded allowlist of sender-provided HTTP headers from Cast media custom data to Media3 and WebView. Cookie and Authorization are restricted to the original host; header values are never written to logs.
+- Register a new launcher banner resource ID (`tv_banner_090`) in both application and Leanback activity metadata to avoid reuse of the previous cached resource.
+- Set Android version to 0.9.0 (`versionCode` 90). The Release variant keeps the main package ID `io.github.cheldanya.testcast`; Debug remains isolated as `io.github.cheldanya.testcast.preview`.
+- Add optional permanent release signing through GitHub Actions secrets. The private keystore must be backed up offline and must never be committed to the repository.
 
 ## 0.7.8
 
@@ -118,7 +127,16 @@ gradle test
 gradle assembleDebug
 ```
 
-GitHub Actions builds the isolated debug preview APK (`io.github.cheldanya.testcast.preview`) and publishes it as the `TestCast-debug-apk` workflow artifact. Release signing remains a separate release-configuration step.
+GitHub Actions always builds the isolated debug preview APK (`io.github.cheldanya.testcast.preview`) as `TestCast-debug-apk`. When all four release-signing secrets below are configured, it also builds and uploads the signed Release APK using the main package ID as `TestCast-0.9.0-prerelease-main-package`.
+
+Configure these repository Actions secrets:
+
+- `RELEASE_KEYSTORE_BASE64`
+- `RELEASE_STORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD`
+
+Create the base64 value from the private PKCS12 keystore with `base64 -w0 testcast-release.p12`. Do not commit the keystore or credentials. Losing the signing key prevents future in-place updates; replacing it breaks Android signature continuity.
 
 ## License
 
