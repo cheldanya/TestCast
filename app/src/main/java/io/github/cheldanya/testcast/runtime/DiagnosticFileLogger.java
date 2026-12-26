@@ -29,10 +29,21 @@ public final class DiagnosticFileLogger {
         }
         return instance;
     }
-    /** Capture diagnostics while the receiver service is alive; no manual toggle is exposed. */
+    /** Restore the user's diagnostic logging preference when the receiver service starts. */
     public void syncWithSettings(){
-        synchronized(lock){enabled=true;startLocked();}
+        setEnabled(new ReceiverSettings(context).isDiagnosticLogEnabled());
     }
+    public void setEnabled(boolean value){
+        synchronized(lock){
+            if(value){
+                enabled=true;
+                startLocked();
+            }else{
+                stopLocked();
+            }
+        }
+    }
+    public boolean isEnabled(){return enabled;}
     public File getLogFile(){
         File dir=new File(context.getFilesDir(),"diagnostics");
         if(!dir.exists()&&!dir.mkdirs())Log.e(TAG,"Cannot create "+dir);
