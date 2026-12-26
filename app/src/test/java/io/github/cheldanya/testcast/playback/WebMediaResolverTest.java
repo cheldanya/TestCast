@@ -1,12 +1,115 @@
 package io.github.cheldanya.testcast.playback;
 
+import okhttp3.OkHttpClient;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import org.junit.Test;
 
+import java.io.IOException;
 import java.net.URI;
 
 import static org.junit.Assert.assertEquals;
 
 public final class WebMediaResolverTest {
+    @Test
+    public void resolveFollowsSameOriginIframeAndPreservesReferer() throws Exception {
+        MockWebServer server = new MockWebServer();
+        try {
+            server.start();
+            server.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "text/html; charset=utf-8")
+                    .setBody("<html><iframe src='/embed'></iframe></html>"));
+            server.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "video/mp4")
+                    .setBody("video"));
+
+            String page = server.url("/watch").toString();
+            WebMediaResolver.Result result = WebMediaResolver.resolve(
+                    new OkHttpClient(), page, "TestCast");
+
+            assertEquals(server.url("/asset.mp4").toString().replace("/asset.mp4", "/embed"),
+                    result.url);
+            assertEquals(page, result.referer);
+            RecordedRequest first = server.takeRequest();
+            RecordedRequest second = server.takeRequest();
+            assertEquals("bytes=0-131071", first.getHeader("Range"));
+            assertEquals(page, second.getHeader("Referer"));
+        } finally {
+            server.shutdown();
+        }
+    }
+
+    @Test
+    public void resolveReducesCrossOriginRefererToOriginOnly() throws Exception {
+        MockWebServer pageServer = new MockWebServer();
+        MockWebServer mediaServer = new MockWebServer();
+        try {
+            pageServer.start();
+            mediaServer.start();
+            pageServer.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "text/html")
+                    .setBody("<iframe src='" + mediaServer.url("/embed") + "'></iframe>"));
+            mediaServer.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "video/mp4")
+                    .setBody("video"));
+
+            String page = pageServer.url("/private/watch?token=secret").toString();
+            WebMediaResolver.Result result = WebMediaResolver.resolve(
+                    new OkHttpClient(), page, "TestCast");
+
+            assertEquals(mediaServer.url("/embed").toString(), result.url);
+            assertEquals(pageServer.url("/").toString(), result.referer);
+            RecordedRequest mediaRequest = mediaServer.takeRequest();
+            assertEquals(pageServer.url("/").toString(), mediaRequest.getHeader("Referer"));
+        } finally {
+            pageServer.shutdown();
+            mediaServer.shutdown();
+        }
+    }
+
+    @Test
+    public void resolveRecognizesManifestMimeTypeWithoutFileExtension() throws Exception {
+        MockWebServer server = new MockWebServer();
+        try {
+            server.start();
+            server.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8")
+                    .setBody("#EXTM3U\\n#EXT-X-VERSION:3\\n"));
+            String url = server.url("/live?id=1").toString();
+
+            WebMediaResolver.Result result = WebMediaResolver.resolve(
+                    new OkHttpClient(), url, "TestCast");
+
+            assertEquals(url, result.url);
+            assertEquals("application/x-mpegURL", result.mimeType);
+        } finally {
+            server.shutdown();
+        }
+    }
+
+    @Test
+    public void resolveStopsAnIframeLoop() throws Exception {
+        MockWebServer server = new MockWebServer();
+        try {
+            server.start();
+            String page = server.url("/watch").toString();
+            server.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "text/html")
+                    .setBody("<iframe src='/watch'></iframe>"));
+            try {
+                WebMediaResolver.resolve(new OkHttpClient(), page, "TestCast");
+                fail("Expected an iframe-loop error");
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage().contains("Iframe loop detected"));
+            }
+            assertNotNull(server.takeRequest());
+            assertNull(server.takeRequest());
+        } finally {
+            server.shutdown();
+        }
+    }
+
     @Test
     public void resolvesStaticVideoSourceAgainstPageUrl() {
         String html = "<html><body><video controls><source src='../media/movie.mp4?x=1&amp;y=2'></video></body></html>";
