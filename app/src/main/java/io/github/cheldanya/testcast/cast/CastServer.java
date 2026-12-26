@@ -722,7 +722,7 @@ public final class CastServer {
         SenderMediaContext context = senderMediaContexts.get(sender);
         if (context == null) return payload;
         if (System.currentTimeMillis() - context.updatedAtMs > SENDER_MEDIA_CONTEXT_TTL_MS) {
-            senderMediaContexts.remove(sender, context);
+            senderMediaContexts.remove(sender);
             return payload;
         }
         try {
