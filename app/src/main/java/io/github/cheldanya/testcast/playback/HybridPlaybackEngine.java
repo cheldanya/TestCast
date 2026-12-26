@@ -1,6 +1,9 @@
 package io.github.cheldanya.testcast.playback;
 
 import io.github.cheldanya.testcast.cast.MediaUrl;
+
+import java.util.Collections;
+import java.util.Map;
 import androidx.media3.common.util.UnstableApi;
 
 /**
@@ -21,6 +24,7 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     private float volume = 1.0f;
     private boolean muted;
     private float playbackRate = 1.0f;
+    private volatile Map<String, String> requestHeaders = Collections.emptyMap();
 
     public HybridPlaybackEngine(PlaybackEngine media3, PlaybackEngine browser) {
         if (media3 == null || browser == null) {
@@ -68,7 +72,7 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     private void loadBrowserFallback(String url, long startPositionMs, boolean autoplay) {
         if (active != media3) return;
         activate(browser);
-        browser.load(url, "text/html", startPositionMs, autoplay);
+        browser.load(url, "text/html", startPositionMs, autoplay, requestHeaders);
     }
 
     @Override public void setListener(Listener listener) {
@@ -84,10 +88,17 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     }
 
     @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
+        load(url, mimeType, startPositionMs, autoplay, Collections.emptyMap());
+    }
+
+    @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay,
+                               Map<String, String> requestHeaders) {
+        this.requestHeaders = requestHeaders == null || requestHeaders.isEmpty()
+                ? Collections.emptyMap() : requestHeaders;
         PlaybackEngine target = MediaUrl.handler(url, mimeType) == MediaUrl.Handler.WEB_PAGE
                 ? browser : media3;
         activate(target);
-        target.load(url, mimeType, startPositionMs, autoplay);
+        target.load(url, mimeType, startPositionMs, autoplay, this.requestHeaders);
     }
 
     @Override public void play() { active.play(); }
