@@ -83,6 +83,17 @@ jobs:
             app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: error
           retention-days: 30
+      - name: Assemble unsigned main-package release validation
+        if: steps.release_signing.outputs.configured != 'true'
+        run: gradle assembleRelease
+      - name: Verify unsigned release package metadata
+        if: steps.release_signing.outputs.configured != 'true'
+        run: |
+          apk="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          test "$(apkanalyzer manifest application-id "$apk")" = "io.github.cheldanya.testcast"
+          test "$(apkanalyzer manifest version-name "$apk")" = "0.9.0"
+          test "$(apkanalyzer manifest version-code "$apk")" = "90"
       - name: Assemble debug APK
         run: gradle assembleDebug
       - name: Write APK SHA-256
