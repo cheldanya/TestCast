@@ -1,8 +1,9 @@
 <resources>
     <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#367EDC</item>
+        <item name="colorPrimary">#2586FF</item>
+        <item name="colorAccent">#1DC8FF</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#6958CF</item>
+        <item name="colorSecondary">#168DFF</item>
         <item name="colorOnSecondary">#FFFFFF</item>
         <item name="colorSurface">#141B22</item>
         <item name="colorOnSurface">#FFFFFF</item>
