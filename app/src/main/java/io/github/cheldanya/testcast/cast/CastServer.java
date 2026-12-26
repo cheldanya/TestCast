@@ -75,7 +75,10 @@ public final class CastServer {
         final String appId;
         final String displayName;
         final String sessionId = UUID.randomUUID().toString();
-        final String transportId = "web-" + UUID.randomUUID().toString().substring(0, 8);
+        // A number of real senders (including Web Video Caster and Chrome builds)
+        // address the app channel by sessionId. Keep the advertised transportId
+        // identical so both protocol identifiers resolve to the same Cast route.
+        final String transportId = sessionId;
         final String launchingSenderId;
 
         ApplicationSession(String appId, String senderId) {
@@ -811,8 +814,9 @@ public final class CastServer {
 
     private String responseSourceId(CastV2Message incoming) {
         ApplicationSession current = application;
-        if (current != null && current.transportId.equals(incoming.destinationId)) {
-            return current.transportId;
+        if (current != null && (current.transportId.equals(incoming.destinationId)
+                || current.sessionId.equals(incoming.destinationId))) {
+            return incoming.destinationId;
         }
         return RECEIVER_ID;
     }
