@@ -412,6 +412,20 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         return output;
     }
 
+    /**
+     * A Cast sender disappearing ends the session it initiated. Ignore disconnects
+     * from unrelated senders so a second phone cannot stop someone else's playback.
+     */
+    public synchronized boolean onSenderDisconnected(String senderId) {
+        if (!active || senderId == null || senderId.isEmpty()
+                || !senderId.equals(loadSender)) return false;
+        rememberPosition();
+        safeStop();
+        endSession("CANCELLED");
+        loadSender = "";
+        return true;
+    }
+
     public synchronized void onSessionClosed() {
         if (!active) return;
         rememberPosition();
