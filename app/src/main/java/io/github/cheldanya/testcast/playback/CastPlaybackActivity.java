@@ -207,8 +207,11 @@ public final class CastPlaybackActivity extends ComponentActivity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (browserView != null && browserView.getVisibility() == View.VISIBLE) browserView.onResume();
-        else if(playerView!=null)playerView.requestFocus();
+        if (browserView != null) browserView.onResume();
+        if ((browserView == null || browserView.getVisibility() != View.VISIBLE)
+                && browserFullscreenView == null && playerView != null) {
+            playerView.requestFocus();
+        }
     }
 
     @Override protected void onPause() {

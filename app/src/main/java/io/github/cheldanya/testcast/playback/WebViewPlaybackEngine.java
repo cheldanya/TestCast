@@ -184,6 +184,8 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
                 durationMs = -1L;
                 playing = false;
                 publish(State.BUFFERING, null);
+                main.removeCallbacks(poller);
+                main.post(poller);
                 Log.i(TAG, "Page started: " + safeUrl(url));
             }
 
@@ -471,6 +473,8 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
 
     private void fail(String message) {
         lastError = message == null ? "WebView playback failed" : message;
+        playing = false;
+        main.removeCallbacks(poller);
         Log.e(TAG, lastError);
         publish(State.ERROR, lastError);
     }

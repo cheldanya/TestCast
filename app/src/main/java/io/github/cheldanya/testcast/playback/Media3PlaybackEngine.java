@@ -453,7 +453,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     @Override
     public State getState() {
         return runOnPlayerThread(() ->
-                mapState(player.getPlaybackState(), player.getPlayerError() != null));
+                mapState(player.getPlaybackState(), player.getPlayWhenReady(),
+                        player.getPlayerError() != null));
     }
 
     @Override

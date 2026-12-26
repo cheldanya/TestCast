@@ -202,12 +202,12 @@ public class CastMediaControllerTest {
         FakePlayback player = new FakePlayback();
         CastSessionRouter router = new CastSessionRouter(new CastMediaController(player));
         router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
-                + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-a\\\"}\"}");
+                + "\"{\"type\":\"senderconnected\",\"senderId\":\"sender-a\"}\"}");
         router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.system\",\"data\":"
-                + "\"{\\\"type\\\":\\\"senderconnected\\\",\\\"senderId\\\":\\\"sender-b\\\"}\"}");
+                + "\"{\"type\":\"senderconnected\",\"senderId\":\"sender-b\"}\"}");
         List<String> responses = router.onEnvelope("{\"namespace\":\"urn:x-cast:com.google.cast.media\","
-                + "\"senderId\":\"sender-a\",\"data\":\"{\\\"type\\\":\\\"LOAD\\\","
-                + "\\\"requestId\\\":1,\\\"media\\\":{\\\"contentId\\\":\\\"https://example.test/a.mp4\\\"}}\"}");
+                + "\"senderId\":\"sender-a\",\"data\":\"{\"type\":\"LOAD\","
+                + "\"requestId\":1,\"media\":{\"contentId\":\"https://example.test/a.mp4\"}}\"}");
 
         assertEquals(2, responses.size());
         JSONObject direct = new JSONObject(responses.get(0));
@@ -277,7 +277,7 @@ public class CastMediaControllerTest {
         controller.onPlaybackStateChanged(PlaybackEngine.State.PAUSED, null);
 
         List<CastMediaController.Outbound> result = controller.handle("sender-1",
-                "{\\"type\\":\\"GET_STATUS\\",\\"requestId\\":15}");
+                "{\"type\":\"GET_STATUS\",\"requestId\":15}");
         JSONObject response = new JSONObject(result.get(0).payload);
         assertEquals("PAUSED", response.getJSONArray("status")
                 .getJSONObject(0).getString("playerState"));
