@@ -71,6 +71,8 @@ public final class CastMediaController implements PlaybackEngine.Listener {
     private int startSeekAttempts;
     private long lastPositionMs;
     private Long positionOverrideMs;
+    private String lastLoadFingerprint = "";
+    private long lastLoadAtMs = Long.MIN_VALUE;
 
     public CastMediaController(PlaybackEngine player, boolean emitStateEvents, Clock clock) {
         this.player = player;
@@ -179,17 +181,31 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             return;
         }
 
-        boolean wasActive = active;
-        if (!wasActive) mediaSessionId++;
         double startSeconds = request.optDouble("currentTime", 0.0d);
         if (Double.isNaN(startSeconds) || Double.isInfinite(startSeconds) || startSeconds < 0.0d) {
             startSeconds = 0.0d;
         }
         pendingStartMs = secondsToMs(startSeconds);
+        boolean requestedAutoplay = request.optBoolean("autoplay", true);
+        String sender = senderId == null ? "" : senderId;
+        String fingerprint = sender + "\n" + requestedMedia.toString()
+                + "\n" + requestedAutoplay + "\n" + pendingStartMs;
+        long now = clock.nowMs();
+        if (active && fingerprint.equals(lastLoadFingerprint)
+                && now >= lastLoadAtMs && now - lastLoadAtMs <= 1_500L) {
+            // Some Cast senders retry the exact LOAD before they process our reply.
+            // Acknowledge the new requestId without restarting the decoder or surface.
+            output.add(Outbound.to(senderId, status(requestId, true)));
+            return;
+        }
+        boolean wasActive = active;
+        if (!wasActive) mediaSessionId++;
+        lastLoadFingerprint = fingerprint;
+        lastLoadAtMs = now;
         lastPositionMs = pendingStartMs;
         positionOverrideMs = null;
         startSeekAttempts = 0;
-        autoplay = request.optBoolean("autoplay", true);
+        autoplay = requestedAutoplay;
         media = deepCopy(requestedMedia);
         active = true;
         prepared = false;
@@ -197,7 +213,7 @@ public final class CastMediaController implements PlaybackEngine.Listener {
         idleReason = "NONE";
         bufferingStartedAt = clock.nowMs();
         playbackRate = 1.0f;
-        loadSender = senderId == null ? "" : senderId;
+        loadSender = sender;
         loadRequestId = requestId;
 
         try {
