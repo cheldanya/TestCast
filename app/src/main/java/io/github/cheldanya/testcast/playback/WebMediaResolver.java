@@ -230,12 +230,12 @@ final class WebMediaResolver {
             String tag = parsed.name;
             Map<String, String> attributes = parsed.attributes;
             String raw = "";
-            String declaredType = attributes.getOrDefault("type", "");
+            String declaredType = attributes.containsKey("type") ? attributes.get("type") : "";
 
             if ("meta".equals(tag)) {
                 String key = metaKey(attributes);
                 if (isVideoMetaKey(key)) {
-                    raw = attributes.getOrDefault("content", "");
+                    raw = attributes.containsKey("content") ? attributes.get("content") : "";
                     declaredType = videoMetaMimeType;
                 } else if (isAudioMetaKey(key)) {
                     raw = attributes.getOrDefault("content", "");
@@ -276,23 +276,16 @@ final class WebMediaResolver {
                     || kind == MediaUrl.Handler.VIDEO
                     || kind == MediaUrl.Handler.AUDIO;
 
-            if ("iframe".equals(tag) || ("meta".equals(tag) && !recognizedMedia)) {
-                if (recognizedMedia) {
-                    if (result.mediaUrl.isEmpty()) {
-                        result.mediaUrl = resolved;
-                        result.mediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
-                    }
-                } else if (result.iframeUrl.isEmpty()) {
-                    result.iframeUrl = resolved;
-                }
-            } else {
-                if (recognizedMedia && result.mediaUrl.isEmpty()) {
-                    result.mediaUrl = resolved;
-                    result.mediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
-                } else if (unknownMediaCandidate.isEmpty()) {
-                    unknownMediaCandidate = resolved;
-                    unknownMediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
-                }
+            if ("iframe".equals(tag) || kind == MediaUrl.Handler.WEB_PAGE) {
+                if (result.iframeUrl.isEmpty()) result.iframeUrl = resolved;
+            } else if (recognizedMedia && result.mediaUrl.isEmpty()) {
+                result.mediaUrl = resolved;
+                result.mediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
+            } else if (unknownMediaCandidate.isEmpty()) {
+                // Keep extensionless metadata/source URLs as media candidates.
+                // They are not iframe pages unless their URL/MIME says so.
+                unknownMediaCandidate = resolved;
+                unknownMediaMimeType = MediaUrl.playbackMimeType(resolved, declaredType);
             }
         }
 
