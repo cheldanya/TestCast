@@ -22,8 +22,7 @@ public final class CastDiscovery {
     private static final String[] CAST_SUBTYPES = {
             "%9E5E7C8F47989526C9BCD95D24084F6F0B27C5ED",
             "0F5096E8",
-            "674A0243",
-            "233637DE"
+            "674A0243"
     };
 
     private final NsdManager manager;
