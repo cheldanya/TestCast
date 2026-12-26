@@ -132,7 +132,7 @@ public final class ReceiverService extends Service {
     @Override
     public void onDestroy() {
         stopReceivers();
-        DiagnosticFileLogger.getInstance(this).stopCapture();
+        DiagnosticFileLogger.getInstance(this).syncWithSettings();
         if (sessionRouter != null) sessionRouter.closeSession();
         networkHandler.removeCallbacks(networkRestart);
         unregisterNetworkMonitor();
