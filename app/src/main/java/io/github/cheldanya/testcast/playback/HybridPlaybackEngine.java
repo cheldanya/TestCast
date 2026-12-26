@@ -1,0 +1,113 @@
+package io.github.cheldanya.testcast.playback;
+
+import io.github.cheldanya.testcast.cast.MediaUrl;
+
+/**
+ * Selects Media3 for direct media and WebView for HTML receiver pages.
+ * The two backends share one Cast-facing playback contract.
+ */
+public final class HybridPlaybackEngine implements PlaybackEngine {
+    public interface BackendListener {
+        void onBackendChanged(PlaybackEngine backend);
+    }
+
+    private final PlaybackEngine media3;
+    private final WebViewPlaybackEngine browser;
+    private volatile PlaybackEngine active;
+    private volatile Listener listener;
+    private volatile BackendListener backendListener;
+    private float volume = 1.0f;
+    private boolean muted;
+    private float playbackRate = 1.0f;
+
+    public HybridPlaybackEngine(PlaybackEngine media3, WebViewPlaybackEngine browser) {
+        if (media3 == null || browser == null) {
+            throw new IllegalArgumentException("Both playback backends are required");
+        }
+        this.media3 = media3;
+        this.browser = browser;
+        this.active = media3;
+        this.media3.setListener((state, error) -> forward(media3, state, error));
+        this.browser.setListener((state, error) -> forward(browser, state, error));
+        if (media3 instanceof Media3PlaybackEngine) {
+            ((Media3PlaybackEngine) media3).setHtmlFallbackListener(this::loadBrowserFallback);
+        }
+    }
+
+    private void forward(PlaybackEngine source, State state, String error) {
+        Listener current = listener;
+        if (source == active && current != null) current.onStateChanged(state, error);
+    }
+
+    public PlaybackEngine getActiveBackend() { return active; }
+    public WebViewPlaybackEngine getBrowserBackend() { return browser; }
+
+    public void setBackendListener(BackendListener listener) {
+        backendListener = listener;
+    }
+
+    private void activate(PlaybackEngine target) {
+        PlaybackEngine previous = active;
+        if (previous == target) return;
+        active = target;
+        if (previous != null) previous.stop();
+        BackendListener current = backendListener;
+        if (current != null) current.onBackendChanged(target);
+        target.setVolume(volume);
+        target.setMuted(muted);
+        target.setPlaybackRate(playbackRate);
+    }
+
+    private void loadBrowserFallback(String url, long startPositionMs, boolean autoplay) {
+        if (active != media3) return;
+        activate(browser);
+        browser.load(url, "text/html", startPositionMs, autoplay);
+    }
+
+    @Override public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    @Override public void load(String url, String mimeType, long startPositionMs, boolean autoplay) {
+        PlaybackEngine target = MediaUrl.handler(url, mimeType) == MediaUrl.Handler.WEB_PAGE
+                ? browser : media3;
+        activate(target);
+        target.load(url, mimeType, startPositionMs, autoplay);
+    }
+
+    @Override public void play() { active.play(); }
+    @Override public void pause() { active.pause(); }
+    @Override public void stop() { active.stop(); }
+    @Override public void seekTo(long positionMs) { active.seekTo(positionMs); }
+
+    @Override public void setVolume(float volume) {
+        this.volume = Float.isNaN(volume) ? 1.0f : Math.max(0.0f, Math.min(1.0f, volume));
+        active.setVolume(this.volume);
+    }
+
+    @Override public void setMuted(boolean muted) {
+        this.muted = muted;
+        active.setMuted(muted);
+    }
+
+    @Override public void setPlaybackRate(float rate) {
+        this.playbackRate = Float.isNaN(rate) ? 1.0f : Math.max(0.25f, Math.min(4.0f, rate));
+        active.setPlaybackRate(this.playbackRate);
+    }
+
+    @Override public long getPositionMs() { return active.getPositionMs(); }
+    @Override public long getDurationMs() { return active.getDurationMs(); }
+    @Override public boolean isPlaying() { return active.isPlaying(); }
+    @Override public State getState() { return active.getState(); }
+    @Override public int getSupportedCommands() { return active.getSupportedCommands(); }
+
+    public String getLastError() {
+        if (active instanceof Media3PlaybackEngine) return ((Media3PlaybackEngine) active).getLastError();
+        return browser.getLastError();
+    }
+
+    @Override public void release() {
+        media3.release();
+        browser.release();
+    }
+}

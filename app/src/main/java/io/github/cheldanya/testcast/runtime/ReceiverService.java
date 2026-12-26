@@ -47,7 +47,7 @@ public final class ReceiverService extends Service {
     private static final int NOTIFICATION_ID = 41;
 
     private final LocalBinder binder = new LocalBinder();
-    private Media3PlaybackEngine playback;
+    private HybridPlaybackEngine playback;
     private CastMediaController mediaController;
     private CastSessionRouter sessionRouter;
     private CastServer castServer;
@@ -82,7 +82,9 @@ public final class ReceiverService extends Service {
         connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         lastNetworkFingerprint = currentNetworkFingerprint();
         registerNetworkMonitor();
-        playback = new Media3PlaybackEngine(getApplicationContext());
+        Media3PlaybackEngine media3 = new Media3PlaybackEngine(getApplicationContext());
+        WebViewPlaybackEngine browser = new WebViewPlaybackEngine(getApplicationContext());
+        playback = new HybridPlaybackEngine(media3, browser);
         mediaController = new CastMediaController(playback);
         sessionRouter = new CastSessionRouter(mediaController, this::closeCastPlaybackSurface);
         playback.setListener((state, error) -> {
@@ -148,6 +150,7 @@ public final class ReceiverService extends Service {
     public boolean isCastEnabled() { return settings.isCastEnabled(); }
     public boolean isDialEnabled() { return settings.isDialEnabled(); }
     public PlaybackEngine getPlaybackEngine() { return playback; }
+    public HybridPlaybackEngine getHybridPlaybackEngine() { return playback; }
     public CastMediaController getMediaController() { return mediaController; }
     public CastSessionRouter getSessionRouter() { return sessionRouter; }
     public synchronized String getRuntimeStatus() { return runtimeMessage; }

@@ -62,6 +62,11 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class Media3PlaybackEngine implements PlaybackEngine {
     private static final String TAG = "TestCast/Media3";
     private static final String PLAYBACK_USER_AGENT = buildCastUserAgent();
+    public interface HtmlFallbackListener {
+        void onHtmlPageRequired(String url, long startPositionMs, boolean autoplay);
+    }
+
+    private volatile HtmlFallbackListener htmlFallbackListener;
     private final ExoPlayer player;
     private final Handler playerHandler;
     private final OkHttpClient httpClient;
@@ -234,6 +239,10 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         });
     }
 
+    public void setHtmlFallbackListener(HtmlFallbackListener listener) {
+        htmlFallbackListener = listener;
+    }
+
     @Override
     public void setListener(Listener listener) {
         runOnPlayerThread(() -> {
@@ -288,7 +297,14 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                                 autoplay, generation, resolved.referer);
                     } catch (Exception error) {
                         if (generation != loadGeneration.get()) return;
-                        if (handler == MediaUrl.Handler.UNKNOWN) {
+                        boolean browserPage = handler == MediaUrl.Handler.WEB_PAGE
+                                || error instanceof WebMediaResolver.BrowserPlaybackRequiredException;
+                        HtmlFallbackListener fallback = htmlFallbackListener;
+                        if (browserPage && fallback != null) {
+                            Log.i(TAG, "Static resolver handed HTML page to browser backend: "
+                                    + safeHost(requestedUrl));
+                            fallback.onHtmlPageRequired(requestedUrl, startPositionMs, autoplay);
+                        } else if (handler == MediaUrl.Handler.UNKNOWN) {
                             Log.w(TAG, "URL preflight did not identify HTML media; "
                                     + "falling back to Media3 sniffing", error);
                             loadResolved(requestedUrl, mimeType, startPositionMs,

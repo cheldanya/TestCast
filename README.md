@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.6.10)
+## Current implementation (0.7.0)
 
 | Component | Current implementation |
 |---|---|
@@ -14,13 +14,21 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | Cast discovery | Android NSD base registration plus the four reference subtype PTR advertisements and wildcard replies to any valid _googlecast._tcp subtype browse; full Cast TXT identity |
 | Cast session routing | Bootstrap receiver ID and per-app transport ID routing |
 | Cast control | Heartbeat, connection, receiver status, launch/stop and media namespace; valid unknown app IDs use the generic `CrKey` fallback |
-| Playback | Media3 / ExoPlayer with asynchronous state callbacks, software-first decoding with hardware fallback, container sniffing, and expanded static HTML media extraction |
+| Playback | Hybrid Media3 + browser backend: Media3 for direct media, WebView for HTML/JavaScript players, MSE and blob-backed page playback |
 | YouTube DIAL | SSDP discovery and HTTP lifecycle on TCP/8008; forwards the complete DIAL payload and `additionalDataUrl` into an embedded YouTube TV WebView |
 | Runtime | Independent Cast / YouTube DIAL switches, foreground service, overlay-permission request and rediscovery after network-interface changes |
 | Port recovery | On bind conflicts, optional root-assisted release of TCP/8008, TCP/8009 or UDP/1900 owners limited to third-party app processes |
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.7.0
+
+- Added a shared playback router that keeps Media3 as the primary direct-media engine and routes HTML receiver pages to a dedicated WebView backend.
+- HTML pages with no statically discoverable stream now fall back to Chromium/WebView, enabling site JavaScript, HTMLMediaElement, MediaSource Extensions (MSE), and blob-backed players when supported by the installed WebView provider.
+- Cast PLAY/PAUSE/STOP/SEEK/VOLUME/MUTE/RATE commands are forwarded through the same PlaybackEngine contract to the active backend.
+- The WebView backend has no JavaScript-to-native bridge, blocks file/content access and mixed content, rejects TLS errors, denies page permission requests, preserves the app WebView cookie store, supports the configured SOCKS5 proxy when the provider exposes proxy override, and limits top-level navigation to HTTP(S).
+- Browser media state is sampled through evaluateJavascript results; cross-origin iframe content remains subject to the browser same-origin policy. WebView/DRM capabilities vary by system provider and are not guaranteed.
 
 ## 0.6.10
 

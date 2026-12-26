@@ -25,6 +25,10 @@ import io.github.cheldanya.testcast.cast.MediaUrl;
  * execute JavaScript, bypass DRM, or emulate a full browser receiver.
  */
 final class WebMediaResolver {
+    static final class BrowserPlaybackRequiredException extends IOException {
+        BrowserPlaybackRequiredException(String message) { super(message); }
+    }
+
     private static final int MAX_HTML_BYTES = 128 * 1024;
     private static final int MAX_IFRAME_DEPTH = 2;
     private static final Pattern TAG_PATTERN = Pattern.compile(
@@ -129,8 +133,8 @@ final class WebMediaResolver {
                             safeReferer(finalUrl, candidates.mediaUrl));
                 }
                 if (candidates.iframeUrl.isEmpty()) {
-                    throw new IOException("HTML page has no static video/source/iframe URL; "
-                            + "JavaScript-only or DRM players need a browser receiver");
+                    throw new BrowserPlaybackRequiredException(
+                            "HTML page has no static media source; browser playback is required");
                 }
 
                 referer = safeReferer(finalUrl, candidates.iframeUrl);

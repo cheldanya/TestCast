@@ -17,6 +17,9 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.graphics.Color;
+import android.view.View;
+import android.webkit.WebChromeClient;
+import android.webkit.WebView;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -40,6 +43,11 @@ import io.github.cheldanya.testcast.runtime.ReceiverService;
 public final class CastPlaybackActivity extends ComponentActivity {
     private static volatile CastPlaybackActivity current;
     private PlayerView playerView;
+    private FrameLayout rootView;
+    private WebView browserView;
+    private View browserFullscreenView;
+    private WebChromeClient.CustomViewCallback browserFullscreenCallback;
+    private HybridPlaybackEngine hybridPlayback;
     private ReceiverService receiverService;
     private Player attachedPlayer;
     private boolean bound;
@@ -119,10 +127,16 @@ public final class CastPlaybackActivity extends ComponentActivity {
         @Override public void onServiceConnected(ComponentName name, IBinder binder) {
             receiverService = ((ReceiverService.LocalBinder) binder).getService();
             bound = true;
-            attachPlayer();
+            hybridPlayback = receiverService.getHybridPlaybackEngine();
+            hybridPlayback.setBackendListener(backend ->
+                    runOnUiThread(() -> applyPlaybackBackend(backend)));
+            applyPlaybackBackend(hybridPlayback.getActiveBackend());
         }
         @Override public void onServiceDisconnected(ComponentName name) {
+            if (hybridPlayback != null) hybridPlayback.setBackendListener(null);
             detachPlayer();
+            detachBrowser();
+            hybridPlayback = null;
             receiverService = null;
             bound = false;
         }
@@ -146,10 +160,10 @@ public final class CastPlaybackActivity extends ComponentActivity {
             window.getAttributes().layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        rootView = new FrameLayout(this);
+        rootView.setBackgroundColor(Color.BLACK);
         playerView = (PlayerView) getLayoutInflater().inflate(
-                io.github.cheldanya.testcast.R.layout.cast_playback_player_view, root, false);
+                io.github.cheldanya.testcast.R.layout.cast_playback_player_view, rootView, false);
         playerView.setUseController(true);
         playerView.setControllerAutoShow(true);
         playerView.setControllerHideOnTouch(true);
@@ -159,7 +173,7 @@ public final class CastPlaybackActivity extends ComponentActivity {
         playerView.setFocusable(true);
         playerView.setFocusableInTouchMode(true);
         playerView.setContentDescription("Cast video player");
-        root.addView(playerView, new FrameLayout.LayoutParams(
+        rootView.addView(playerView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER));
 
@@ -170,7 +184,7 @@ public final class CastPlaybackActivity extends ComponentActivity {
         } else {
             Log.e("TestCast/Playback", "Embedded quality button missing from Media3 controller");
         }
-        setContentView(root);
+        setContentView(rootView);
         playerView.requestFocus();
     }
 
@@ -183,14 +197,22 @@ public final class CastPlaybackActivity extends ComponentActivity {
 
     @Override protected void onStop() {
         watchdog.removeCallbacks(playbackWatchdog);
+        if (hybridPlayback != null) hybridPlayback.setBackendListener(null);
         detachPlayer();
-        if(bound){unbindService(connection);bound=false;receiverService=null;}
+        detachBrowser();
+        if(bound){unbindService(connection);bound=false;receiverService=null;hybridPlayback=null;}
         super.onStop();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if(playerView!=null)playerView.requestFocus();
+        if (browserView != null && browserView.getVisibility() == View.VISIBLE) browserView.onResume();
+        else if(playerView!=null)playerView.requestFocus();
+    }
+
+    @Override protected void onPause() {
+        if (browserView != null) browserView.onPause();
+        super.onPause();
     }
 
     /** Called by the receiver when the phone ends or drops the Cast session. */
@@ -299,13 +321,15 @@ public final class CastPlaybackActivity extends ComponentActivity {
     }
 
 
-    private void attachPlayer() {
-        if(receiverService==null||playerView==null)return;
-        if(receiverService.getPlaybackEngine() instanceof Media3PlaybackEngine){
-            Player player=((Media3PlaybackEngine)receiverService.getPlaybackEngine()).getPlayer();
-            if(attachedPlayer!=player){
-                if(attachedPlayer!=null)attachedPlayer.removeListener(playbackListener);
-                attachedPlayer=player;
+    private void applyPlaybackBackend(PlaybackEngine backend) {
+        if (receiverService == null || rootView == null || playerView == null || isFinishing()) return;
+        if (backend instanceof Media3PlaybackEngine) {
+            detachBrowser();
+            playerView.setVisibility(View.VISIBLE);
+            Player player = ((Media3PlaybackEngine) backend).getPlayer();
+            if (attachedPlayer != player) {
+                if (attachedPlayer != null) attachedPlayer.removeListener(playbackListener);
+                attachedPlayer = player;
                 attachedPlayer.addListener(playbackListener);
             }
             playerView.setPlayer(player);
@@ -318,7 +342,83 @@ public final class CastPlaybackActivity extends ComponentActivity {
                     || player.getPlayerError() != null) closePlaybackTask();
             else watchdog.removeCallbacks(playbackWatchdog);
             watchdog.postDelayed(playbackWatchdog, 5_000L);
+            return;
         }
+
+        if (backend instanceof WebViewPlaybackEngine) {
+            detachPlayer();
+            playerView.setVisibility(View.GONE);
+            ensureBrowserView();
+            browserView.setVisibility(View.VISIBLE);
+            ((WebViewPlaybackEngine) backend).attach(browserView, createBrowserChromeClient());
+            browserView.requestFocus();
+            watchdog.removeCallbacks(playbackWatchdog);
+        }
+    }
+
+    private void ensureBrowserView() {
+        if (browserView != null || rootView == null) return;
+        browserView = new WebView(this);
+        browserView.setVisibility(View.GONE);
+        browserView.setFocusable(true);
+        browserView.setFocusableInTouchMode(true);
+        rootView.addView(browserView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER));
+    }
+
+    private WebChromeClient createBrowserChromeClient() {
+        return new WebChromeClient() {
+            @Override public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (browserFullscreenView != null) {
+                    callback.onCustomViewHidden();
+                    return;
+                }
+                browserFullscreenView = view;
+                browserFullscreenCallback = callback;
+                if (browserView != null) browserView.setVisibility(View.GONE);
+                playerView.setVisibility(View.GONE);
+                rootView.addView(view, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+                view.requestFocus();
+            }
+
+            @Override public void onHideCustomView() {
+                hideBrowserFullscreen();
+            }
+
+            @Override public void onPermissionRequest(android.webkit.PermissionRequest request) {
+                // Remote pages do not receive camera, microphone, geolocation or DRM-ID grants.
+                request.deny();
+            }
+        };
+    }
+
+    private void hideBrowserFullscreen() {
+        if (browserFullscreenView != null) {
+            rootView.removeView(browserFullscreenView);
+            browserFullscreenView = null;
+        }
+        WebChromeClient.CustomViewCallback callback = browserFullscreenCallback;
+        browserFullscreenCallback = null;
+        if (callback != null) callback.onCustomViewHidden();
+        if (browserView != null && hybridPlayback != null
+                && hybridPlayback.getActiveBackend() instanceof WebViewPlaybackEngine) {
+            browserView.setVisibility(View.VISIBLE);
+            browserView.requestFocus();
+        } else if (playerView != null) {
+            playerView.setVisibility(View.VISIBLE);
+            playerView.requestFocus();
+        }
+    }
+
+    private void detachBrowser() {
+        if (browserView != null && hybridPlayback != null) {
+            hybridPlayback.getBrowserBackend().detach(browserView);
+            browserView.setVisibility(View.GONE);
+        }
+        if (browserFullscreenView != null) hideBrowserFullscreen();
     }
 
     private void detachPlayer() {
@@ -328,6 +428,16 @@ public final class CastPlaybackActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if (hybridPlayback != null) hybridPlayback.setBackendListener(null);
+        detachPlayer();
+        detachBrowser();
+        if (browserView != null) {
+            browserView.stopLoading();
+            browserView.loadUrl("about:blank");
+            browserView.removeAllViews();
+            browserView.destroy();
+            browserView = null;
+        }
         if (current == this) current = null;
         watchdog.removeCallbacks(playbackWatchdog);
         super.onDestroy();
