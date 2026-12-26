@@ -2,6 +2,9 @@ package io.github.cheldanya.testcast.cast;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
 import static org.junit.Assert.assertEquals;
 
 public final class MediaUrlTest {
@@ -69,6 +72,15 @@ public final class MediaUrlTest {
                 MediaUrl.handler("https://site.example/watch", "text/html; charset=utf-8"));
         assertEquals(MediaUrl.Handler.UNKNOWN,
                 MediaUrl.handler("https://cdn.example/stream", ""));
+    }
+
+    @Test
+    public void identifiesYouTubePagesForDialRouting() {
+        assertTrue(MediaUrl.isYouTubePage("https://www.youtube.com/watch?v=abc"));
+        assertTrue(MediaUrl.isYouTubePage("https://youtu.be/abc"));
+        assertTrue(MediaUrl.isYouTubePage("https://www.youtube-nocookie.com/embed/abc"));
+        assertFalse(MediaUrl.isYouTubePage("https://r1---sn.googlevideo.com/video.mp4"));
+        assertFalse(MediaUrl.isYouTubePage("https://example.com/watch"));
     }
 
     @Test
