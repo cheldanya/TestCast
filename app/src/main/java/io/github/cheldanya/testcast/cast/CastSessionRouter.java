@@ -52,7 +52,9 @@ public final class CastSessionRouter {
                 return output;
             }
             if (!MEDIA_NAMESPACE.equals(namespace)) return output;
-            if (!controller.isActive() && !isLoadRequest(data)) return output;
+            // Senders may poll after the TV-side playback surface has been closed.
+            // GET_STATUS must still receive an empty IDLE media status in that case.
+            if (!controller.isActive() && !isLoadRequest(data) && !isStatusRequest(data)) return output;
             if (!senderId.isEmpty()) senders.add(senderId);
             boolean wasActive = controller.isActive();
 
@@ -146,6 +148,14 @@ public final class CastSessionRouter {
                     || !media.optString("contentUrl", "").trim().isEmpty()
                     || !media.optString("entity", "").trim().isEmpty();
         } catch (JSONException ignored) { return false; }
+    }
+
+    private static boolean isStatusRequest(String data) {
+        try {
+            return "GET_STATUS".equals(new JSONObject(data).optString("type", ""));
+        } catch (JSONException ignored) {
+            return false;
+        }
     }
 
     private static String envelope(String senderId, String payload) {
