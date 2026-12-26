@@ -56,6 +56,8 @@ public final class MediaUrlTest {
                 MediaUrl.playbackMimeType("https://cdn.example/live.m3u8", ""));
         assertEquals("application/dash+xml",
                 MediaUrl.playbackMimeType("https://cdn.example/manifest.mpd", ""));
+        assertEquals("application/vnd.ms-sstr+xml",
+                MediaUrl.playbackMimeType("https://cdn.example/channel.ism/Manifest", ""));
     }
 
     @Test
@@ -64,6 +66,10 @@ public final class MediaUrlTest {
                 MediaUrl.handler("https://cdn.example/live.m3u8", ""));
         assertEquals(MediaUrl.Handler.DASH,
                 MediaUrl.handler("https://cdn.example/manifest.mpd", ""));
+        assertEquals(MediaUrl.Handler.SMOOTH_STREAMING,
+                MediaUrl.handler("https://cdn.example/channel.ism/Manifest", ""));
+        assertEquals(MediaUrl.Handler.SMOOTH_STREAMING,
+                MediaUrl.handler("https://cdn.example/channel", "application/vnd.ms-sstr+xml"));
         assertEquals(MediaUrl.Handler.VIDEO,
                 MediaUrl.handler("https://cdn.example/movie.mp4", ""));
         assertEquals(MediaUrl.Handler.AUDIO,
