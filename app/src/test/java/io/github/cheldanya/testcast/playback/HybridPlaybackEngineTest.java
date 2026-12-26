@@ -23,6 +23,22 @@ public final class HybridPlaybackEngineTest {
     }
 
     @Test
+    public void fallsBackToBrowserWhenDirectMediaPlaybackFails() {
+        FakeBackend media3 = new FakeBackend();
+        FakeBrowser browser = new FakeBrowser();
+        HybridPlaybackEngine hybrid = new HybridPlaybackEngine(media3, browser);
+
+        hybrid.load("https://cdn.example/master.m3u8", "application/x-mpegURL", 2500L, true);
+        media3.emit(PlaybackEngine.State.ERROR);
+
+        assertEquals(1, browser.loads);
+        assertEquals("https://cdn.example/master.m3u8", browser.url);
+        assertEquals(2500L, browser.startPositionMs);
+        assertTrue(browser.autoplay);
+        assertEquals(0, media3.loads == 0 ? 0 : 1);
+    }
+
+    @Test
     public void forwardsStateOnlyFromTheActiveBackend() {
         FakeBackend media3 = new FakeBackend();
         FakeBrowser browser = new FakeBrowser();
@@ -60,12 +76,14 @@ public final class HybridPlaybackEngineTest {
         Listener listener;
         String url = "";
         int loads;
+        long startPositionMs;
+        boolean autoplay;
         float volume = 1.0f;
         boolean muted;
         float rate = 1.0f;
         @Override public void setListener(Listener listener) { this.listener = listener; }
         @Override public void load(String url, String mimeType, long start, boolean autoplay) {
-            this.url = url; loads++;
+            this.url = url; this.startPositionMs = start; this.autoplay = autoplay; loads++;
         }
         @Override public void play() { }
         @Override public void pause() { }
