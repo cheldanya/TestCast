@@ -85,13 +85,17 @@ public final class CastSessionRouter {
         return output;
     }
 
-    public synchronized void closeSession() {
-        boolean wasActive = controller.isActive();
-        controller.onSessionClosed();
+    public synchronized List<String> closeSession() {
+        List<String> output = new ArrayList<>();
+        // Build and route the final IDLE status before clearing the sender list.
+        for (CastMediaController.Outbound response : controller.onSessionClosed()) {
+            output.addAll(wrap(response));
+        }
         senders.clear();
         // Close the TV surface even if the media state already went idle but the
         // Activity is still visible (for example after a sender-side STOP/CLOSE).
         notifySessionClosed();
+        return output;
     }
 
     /** True when a media LOAD is currently active, independent of sender ID. */
