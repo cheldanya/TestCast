@@ -29,17 +29,26 @@ final class CastProto {
             return values != null && !values.isEmpty();
         }
 
+        private List<Object> valuesFor(int field) {
+            List<Object> values = fields.get(field);
+            if (values == null) {
+                values = new ArrayList<>();
+                fields.put(field, values);
+            }
+            return values;
+        }
+
         private Object first(int field) {
             List<Object> values = fields.get(field);
             return values == null || values.isEmpty() ? null : values.get(0);
         }
 
         void addBytes(int field, byte[] value) {
-            fields.computeIfAbsent(field, ignored -> new ArrayList<>()).add(value);
+            valuesFor(field).add(value);
         }
 
         void addNumber(int field, long value) {
-            fields.computeIfAbsent(field, ignored -> new ArrayList<>()).add(value);
+            valuesFor(field).add(value);
         }
     }
 
