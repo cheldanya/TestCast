@@ -2,8 +2,12 @@ package io.github.cheldanya.testcast.playback;
 
 import java.io.IOException;
 import java.net.URI;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,7 +28,7 @@ final class WebMediaResolver {
     private static final int MAX_HTML_BYTES = 128 * 1024;
     private static final int MAX_IFRAME_DEPTH = 2;
     private static final Pattern TAG_PATTERN = Pattern.compile(
-            "(?is)<(video|source|iframe)\\b([^>]*)>");
+            "(?is)<(video|audio|source|iframe|meta)\\b([^>]*)>");
     private static final Pattern ATTRIBUTE_PATTERN = Pattern.compile(
             "(?is)\\b([a-z_:][-a-z0-9_:.]*)\\s*=\\s*(?:\\\"([^\\\"]*)\\\"|'([^']*)'|([^\\s>]+))");
 
@@ -138,47 +142,133 @@ final class WebMediaResolver {
     }
 
     static String findStaticMediaUrl(String html, URI baseUri) {
-        return extractCandidates(html, baseUri).mediaUrl;
+        return findStaticMedia(html, baseUri).url;
+    }
+
+    static Result findStaticMedia(String html, URI baseUri) {
+        Candidates candidates = extractCandidates(html, baseUri);
+        return new Result(candidates.mediaUrl, candidates.mediaMimeType, "");
     }
 
     static String findIframeUrl(String html, URI baseUri) {
         return extractCandidates(html, baseUri).iframeUrl;
     }
 
+    private static final class HtmlTag {
+        final String name;
+        final Map<String, String> attributes;
+
+        HtmlTag(String name, Map<String, String> attributes) {
+            this.name = name;
+            this.attributes = attributes;
+        }
+    }
+
+    private static Map<String, String> parseAttributes(String source) {
+        Map<String, String> attributes = new LinkedHashMap<>();
+        Matcher matcher = ATTRIBUTE_PATTERN.matcher(source == null ? "" : source);
+        while (matcher.find()) {
+            String name = matcher.group(1).toLowerCase(Locale.US);
+            String value = matcher.group(2) != null ? matcher.group(2)
+                    : matcher.group(3) != null ? matcher.group(3) : matcher.group(4);
+            if (value != null && !value.trim().isEmpty() && !attributes.containsKey(name)) {
+                attributes.put(name, value.trim());
+            }
+        }
+        return attributes;
+    }
+
+    private static String metaKey(Map<String, String> attributes) {
+        String key = attributes.get("property");
+        if (key == null || key.isEmpty()) key = attributes.get("name");
+        if (key == null || key.isEmpty()) key = attributes.get("itemprop");
+        return key == null ? "" : key.trim().toLowerCase(Locale.US);
+    }
+
+    private static boolean isVideoMetaKey(String key) {
+        return "og:video".equals(key) || "og:video:url".equals(key)
+                || "og:video:secure_url".equals(key)
+                || "twitter:player:stream".equals(key);
+    }
+
+    private static boolean isAudioMetaKey(String key) {
+        return "og:audio".equals(key) || "og:audio:url".equals(key)
+                || "og:audio:secure_url".equals(key);
+    }
+
     private static Candidates extractCandidates(String html, URI baseUri) {
         Candidates result = new Candidates();
         if (html == null || baseUri == null) return result;
 
+        List<HtmlTag> parsedTags = new ArrayList<>();
         Matcher tags = TAG_PATTERN.matcher(html);
+        String videoMetaMimeType = "";
+        String audioMetaMimeType = "";
+
+        // Read metadata types first because Open Graph commonly places the
+        // stream URL and its MIME declaration in separate, unordered meta tags.
+        while (tags.find()) {
+            String tagName = tags.group(1).toLowerCase(Locale.US);
+            Map<String, String> attributes = parseAttributes(tags.group(2));
+            parsedTags.add(new HtmlTag(tagName, attributes));
+            if (!"meta".equals(tagName)) continue;
+
+            String key = metaKey(attributes);
+            String content = attributes.get("content");
+            if (content == null) continue;
+            if ("og:video:type".equals(key)
+                    || "twitter:player:stream:content_type".equals(key)) {
+                videoMetaMimeType = content;
+            } else if ("og:audio:type".equals(key)) {
+                audioMetaMimeType = content;
+            }
+        }
+
         String unknownMediaCandidate = "";
         String unknownMediaMimeType = "";
-        while (tags.find()) {
-            String tag = tags.group(1).toLowerCase(Locale.US);
-            String attributes = tags.group(2);
-            Matcher attrs = ATTRIBUTE_PATTERN.matcher(attributes);
+        for (HtmlTag parsed : parsedTags) {
+            String tag = parsed.name;
+            Map<String, String> attributes = parsed.attributes;
             String raw = "";
-            String declaredType = "";
-            while (attrs.find()) {
-                String name = attrs.group(1).toLowerCase(Locale.US);
-                String value = attrs.group(2) != null ? attrs.group(2)
-                        : attrs.group(3) != null ? attrs.group(3) : attrs.group(4);
-                if (value == null || value.trim().isEmpty()) continue;
-                if ("type".equals(name)) declaredType = value.trim();
-                if (("src".equals(name) || "data-src".equals(name)
-                        || "data-file".equals(name) || "data-hls".equals(name)
-                        || "data-video".equals(name)) && raw.isEmpty()) {
-                    raw = value.trim();
-                } else if ("srcset".equals(name) && raw.isEmpty()) {
-                    // For video sources, the first srcset candidate is the safest
-                    // deterministic fallback when no explicit src is present.
-                    String firstCandidate = value.trim().split("\\s*,\\s*", 2)[0];
-                    raw = firstCandidate.split("\\s+", 2)[0];
+            String declaredType = attributes.getOrDefault("type", "");
+
+            if ("meta".equals(tag)) {
+                String key = metaKey(attributes);
+                if (isVideoMetaKey(key)) {
+                    raw = attributes.getOrDefault("content", "");
+                    declaredType = videoMetaMimeType;
+                } else if (isAudioMetaKey(key)) {
+                    raw = attributes.getOrDefault("content", "");
+                    declaredType = audioMetaMimeType;
+                } else {
+                    continue;
+                }
+            } else {
+                String[] sourceAttributes = {
+                        "src", "data-src", "data-file", "data-hls", "data-video"
+                };
+                for (String name : sourceAttributes) {
+                    String candidate = attributes.get(name);
+                    if (candidate != null && !candidate.trim().isEmpty()) {
+                        raw = candidate.trim();
+                        break;
+                    }
+                }
+                if (raw.isEmpty()) {
+                    String srcset = attributes.get("srcset");
+                    if (srcset != null && !srcset.trim().isEmpty()) {
+                        // Use the first candidate deterministically when there is
+                        // no explicit source URL; descriptors are not part of URL.
+                        String firstCandidate = srcset.trim().split("\\s*,\\s*", 2)[0];
+                        raw = firstCandidate.split("\\s+", 2)[0];
+                    }
                 }
             }
-            if (raw == null || raw.trim().isEmpty()) continue;
 
+            if (raw.isEmpty()) continue;
             String resolved = resolveUrl(baseUri, decodeHtml(raw.trim()));
             if (resolved.isEmpty()) continue;
+
             MediaUrl.Handler kind = MediaUrl.handler(resolved, declaredType);
             boolean recognizedMedia = kind == MediaUrl.Handler.HLS
                     || kind == MediaUrl.Handler.DASH
@@ -186,7 +276,7 @@ final class WebMediaResolver {
                     || kind == MediaUrl.Handler.VIDEO
                     || kind == MediaUrl.Handler.AUDIO;
 
-            if ("iframe".equals(tag)) {
+            if ("iframe".equals(tag) || ("meta".equals(tag) && !recognizedMedia)) {
                 if (recognizedMedia) {
                     if (result.mediaUrl.isEmpty()) {
                         result.mediaUrl = resolved;
