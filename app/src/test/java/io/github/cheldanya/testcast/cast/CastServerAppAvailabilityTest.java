@@ -14,7 +14,7 @@ public final class CastServerAppAvailabilityTest {
     }
 
     @Test
-    public void youtubeApplicationsAreHandledByDialInsteadOfCast() {
+    public void knownYouTubeApplicationsAreHandledByDialInsteadOfCast() {
         assertFalse(CastServer.isSupportedApp("YouTube"));
         assertFalse(CastServer.isSupportedApp("233637DE"));
         assertTrue(CastServer.isSupportedApp("07A4434E"));
