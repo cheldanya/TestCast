@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -59,8 +60,10 @@ public final class CastServer {
     private final Runnable showPlaybackSurface;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final ExecutorService clients = Executors.newCachedThreadPool();
-    private final Map<String, DataOutputStream> senderOutputs = new ConcurrentHashMap<>();
-    private final Set<Socket> sockets = ConcurrentHashMap.newKeySet();
+    private final Map<String, DataOutputStream> senderOutputs =
+            Collections.synchronizedMap(new HashMap<>());
+    private final Set<Socket> sockets =
+            Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
     private volatile SSLServerSocket listener;
     private volatile CastTlsIdentity.Identity activeIdentity;
     private volatile Thread acceptThread;
@@ -368,9 +371,18 @@ public final class CastServer {
         }
     }
 
+    private boolean removeSenderOutputIfCurrent(String sender, DataOutputStream expected) {
+        synchronized (senderOutputs) {
+            if (senderOutputs.get(sender) != expected) return false;
+            senderOutputs.remove(sender);
+            return true;
+        }
+    }
+
     private void handleClient(SSLSocket socket, CastTlsIdentity.Identity identity) {
         String peer = String.valueOf(socket.getRemoteSocketAddress());
-        Set<String> clientSenders = ConcurrentHashMap.newKeySet();
+        Set<String> clientSenders =
+                Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
         DataOutputStream output = null;
         try (SSLSocket client = socket;
              DataInputStream input = new DataInputStream(client.getInputStream())) {
@@ -427,7 +439,7 @@ public final class CastServer {
             for (String sender : clientSenders) {
                 // A reconnect may already have replaced this socket for the same
                 // logical senderId. Never let the old socket tear down the new session.
-                if (senderOutputs.remove(sender, output)) {
+                if (removeSenderOutputIfCurrent(sender, output)) {
                     handleSenderTransportClosed(sender, "socket-disconnected");
                 } else {
                     Log.i(TAG, "Ignoring stale socket close for sender=" + sender);
@@ -495,7 +507,7 @@ public final class CastServer {
                     notifySenderConnected(sender);
                     replies.add(text(responseSourceId(incoming), sender, CONNECTION, new JSONObject().put("type", "CONNECTED").toString()));
                 } else if ("CLOSE".equals(type) || "STOP".equals(type)) {
-                    boolean currentConnection = senderOutputs.remove(sender, output);
+                    boolean currentConnection = removeSenderOutputIfCurrent(sender, output);
                     clientSenders.remove(sender);
                     Log.i(TAG, "Sender " + type + " ns=" + namespace
                             + " sender=" + sender + " currentConnection=" + currentConnection);
