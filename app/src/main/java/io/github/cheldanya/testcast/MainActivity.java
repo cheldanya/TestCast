@@ -279,7 +279,7 @@ public final class MainActivity extends Activity {
 
 
 
-        receiverSwitch.setChecked(settings.isCastEnabled() || settings.isDialEnabled());
+        receiverSwitch.setChecked(settings.isCastEnabled() && settings.isDialEnabled());
         setContentView(root);
         receiverSwitch.setOnCheckedChangeListener((button, checked) -> {
             if (updatingSwitches) return;
@@ -695,7 +695,7 @@ public final class MainActivity extends Activity {
     private void syncSwitches() {
         if (receiverService == null) return;
         updatingSwitches = true;
-        receiverSwitch.setChecked(receiverService.isCastEnabled() || receiverService.isDialEnabled());
+        receiverSwitch.setChecked(receiverService.isCastEnabled() && receiverService.isDialEnabled());
         if (proxySwitch != null) {
             proxySwitch.setChecked(new ReceiverSettings(this).isSocksProxyEnabled());
         }
