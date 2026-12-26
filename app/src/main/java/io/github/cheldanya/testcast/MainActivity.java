@@ -29,6 +29,7 @@ import android.widget.TextView;
 import java.io.File;
 
 import androidx.core.content.FileProvider;
+import androidx.media3.common.util.UnstableApi;
 
 import io.github.cheldanya.testcast.runtime.DiagnosticFileLogger;
 import io.github.cheldanya.testcast.cast.CastJsonBundle;
@@ -43,6 +44,7 @@ import io.github.cheldanya.testcast.runtime.ReceiverService;
 import io.github.cheldanya.testcast.runtime.ReceiverSettings;
 
 /** Material 3 Android TV dashboard for the independent Cast and Tube Dial receivers. */
+@UnstableApi
 public final class MainActivity extends Activity {
     private static final int BG = Color.rgb(10, 15, 22);
     private static final int SURFACE = Color.rgb(20, 29, 40);
