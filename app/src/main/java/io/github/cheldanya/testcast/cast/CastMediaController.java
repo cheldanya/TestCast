@@ -161,6 +161,10 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             output.add(Outbound.to(senderId, invalidRequest(requestId)));
             return;
         }
+        if (MediaUrl.isYouTubePage(contentId)) {
+            output.add(Outbound.to(senderId, loadFailed(requestId, "YOUTUBE_USES_DIAL")));
+            return;
+        }
 
         boolean wasActive = active;
         if (!wasActive) mediaSessionId++;
@@ -505,6 +509,15 @@ public final class CastMediaController implements PlaybackEngine.Listener {
             return new JSONObject().put("type", "INVALID_REQUEST")
                     .put("requestId", requestId).put("reason", "INVALID_COMMAND").toString();
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    private static String loadFailed(int requestId, String reason) {
+        try {
+            return new JSONObject().put("type", "LOAD_FAILED")
+                    .put("requestId", requestId).put("reason", reason).toString();
+        } catch (JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     private static String simple(String type, int requestId) {
