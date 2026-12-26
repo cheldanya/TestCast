@@ -33,6 +33,21 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void youtubePageLoadIsRejectedByCastAndReservedForDial() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        List<CastMediaController.Outbound> result = controller.handle("sender-yt",
+                "{\\"type\\":\\"LOAD\\",\\"requestId\\":19,\\"media\\":{"
+                        + "\\"contentId\\":\\"https://www.youtube.com/watch?v=abc\\"}}");
+
+        assertEquals(1, result.size());
+        JSONObject response = new JSONObject(result.get(0).payload);
+        assertEquals("LOAD_FAILED", response.getString("type"));
+        assertEquals("YOUTUBE_USES_DIAL", response.getString("reason"));
+        assertNull(player.loadedUrl);
+    }
+
+    @Test
     public void seekIsClampedToKnownDuration() throws Exception {
         FakePlayback player = new FakePlayback();
         player.durationMs = 60_000L;
