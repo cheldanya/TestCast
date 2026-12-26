@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.7.4)
+## Current implementation (0.7.5)
 
 | Component | Current implementation |
 |---|---|
@@ -21,6 +21,11 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.7.5
+
+- CI debug builds use the isolated Android package ID `io.github.cheldanya.testcast.preview` and display as TestCast Preview. This allows preview APKs signed by ephemeral CI debug keys to coexist with the stable installation rather than requiring an uninstall that could erase the imported Cast credential profile.
+- The preview receiver advertises the distinct default device name `TestCast Preview`; keep only one TestCast receiver active at a time because both versions listen on the same Cast/DIAL ports.
 
 ## 0.7.4
 
@@ -96,7 +101,7 @@ gradle test
 gradle assembleDebug
 ```
 
-GitHub Actions builds the debug APK and publishes it as the `TestCast-debug-apk` workflow artifact.
+GitHub Actions builds the isolated debug preview APK (`io.github.cheldanya.testcast.preview`) and publishes it as the `TestCast-debug-apk` workflow artifact. Release signing remains a separate release-configuration step.
 
 ## License
 

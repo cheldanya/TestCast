@@ -10,9 +10,19 @@ android {
         applicationId = "io.github.cheldanya.testcast"
         minSdk = 23
         targetSdk = 36
-        versionCode = 41
-        versionName = "0.7.4"
+        versionCode = 42
+        versionName = "0.7.5"
         testInstrumentationRunner = "android.test.InstrumentationTestRunner"
+    }
+
+    buildTypes {
+        getByName("debug") {
+            // CI debug APKs use ephemeral signing certificates. Install the preview
+            // alongside the stable package rather than requiring users to uninstall
+            // a previously signed receiver and lose its imported credentials.
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+        }
     }
 
     compileOptions {

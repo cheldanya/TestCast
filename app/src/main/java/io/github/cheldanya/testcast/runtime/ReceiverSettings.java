@@ -19,14 +19,17 @@ public final class ReceiverSettings {
     private static final String SOCKS_PROXY_PORT = "socks_proxy_port";
 
     private final SharedPreferences preferences;
+    private final String packageName;
 
     public ReceiverSettings(Context context) {
-        preferences = context.getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Context appContext = context.getApplicationContext();
+        packageName = appContext.getPackageName();
+        preferences = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     public String getDeviceName() {
-        return preferences.getString(DEVICE_NAME, "TestCast");
+        return preferences.getString(DEVICE_NAME,
+                packageName.endsWith(".preview") ? "TestCast Preview" : "TestCast");
     }
 
     public void setDeviceName(String name) {
