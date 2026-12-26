@@ -6,6 +6,9 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 
 import static org.junit.Assert.*;
 
@@ -47,6 +50,30 @@ public class CastMediaControllerTest {
 
         assertEquals("https://cdn.example/master.m3u8", player.loadedUrl);
         assertEquals("application/x-mpegURL", player.loadedMimeType);
+    }
+
+    @Test
+    public void loadForwardsAllowlistedRequestHeadersFromMediaCustomData() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject headers = new JSONObject()
+                .put("Referer", "https://www.example.org/watch")
+                .put("Cookie", "session=private-value")
+                .put("User-Agent", "Mozilla/5.0")
+                .put("X-Unsafe", "must-not-forward");
+        JSONObject media = new JSONObject()
+                .put("contentId", "https://cdn.example/video.mp4")
+                .put("contentType", "video/mp4")
+                .put("customData", new JSONObject().put("headers", headers));
+        String request = new JSONObject().put("type", "LOAD")
+                .put("requestId", 73).put("media", media).toString();
+
+        controller.handle("sender-headers", request);
+
+        assertEquals("https://www.example.org/watch", player.loadedHeaders.get("Referer"));
+        assertEquals("session=private-value", player.loadedHeaders.get("Cookie"));
+        assertEquals("Mozilla/5.0", player.loadedHeaders.get("User-Agent"));
+        assertFalse(player.loadedHeaders.containsKey("X-Unsafe"));
     }
 
     @Test
@@ -349,10 +376,16 @@ public class CastMediaControllerTest {
         boolean muted;
         boolean playing;
         Listener listener;
+        Map<String, String> loadedHeaders = Collections.emptyMap();
 
         @Override public void setListener(Listener listener) { this.listener = listener; }
         @Override public void load(String url, String mimeType, long start, boolean autoplay) {
             loadedUrl = url; loadedMimeType = mimeType; startPositionMs = start; playing = autoplay;
+        }
+        @Override public void load(String url, String mimeType, long start, boolean autoplay,
+                                   Map<String, String> headers) {
+            loadedHeaders = new LinkedHashMap<>(headers);
+            load(url, mimeType, start, autoplay);
         }
         @Override public void play() { playing = true; }
         @Override public void pause() { playing = false; }
