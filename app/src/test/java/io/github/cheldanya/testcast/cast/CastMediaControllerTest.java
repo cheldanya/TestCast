@@ -104,6 +104,31 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void loadAcceptsSerializedHeadersAndCookieMap() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        JSONObject requestHeaders = new JSONObject()
+                .put("User-Agent", "Sender-UA")
+                .put("Referer", "https://site.example/watch")
+                .put("Origin", "https://site.example");
+        JSONObject customData = new JSONObject()
+                .put("request_headers", requestHeaders.toString())
+                .put("cookies", new JSONObject().put("session", "abc").put("token", "xyz"))
+                .put("originalPageUrl", "https://site.example/watch");
+        JSONObject media = new JSONObject().put("contentId", "https://cdn.example/stream.m3u8")
+                .put("customData", customData);
+        controller.handle("sender-context", new JSONObject().put("type", "LOAD")
+                .put("requestId", 77).put("media", media).toString());
+
+        assertEquals("Sender-UA", player.loadedHeaders.get("User-Agent"));
+        assertEquals("https://site.example/watch", player.fallbackPageUrl);
+        assertEquals("https://site.example/watch", player.cookieScopeUrl);
+        assertEquals("https://site.example/watch", player.loadedHeaders.get("Referer"));
+        assertEquals("https://site.example", player.loadedHeaders.get("Origin"));
+        assertEquals("session=abc; token=xyz", player.loadedHeaders.get("Cookie"));
+    }
+
+    @Test
     public void loadAcceptsWvcHeaderNameValueArrayAndSourcePageFallback() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);

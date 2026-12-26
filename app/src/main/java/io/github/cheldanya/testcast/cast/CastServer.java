@@ -501,6 +501,9 @@ public final class CastServer {
                         + " resolved=" + describeMediaUrl(resolvedUrl)
                         + " page=" + describeMediaUrl(pageUrl)
                         + " headerNames=" + headers.keySet()
+                        + " senderUA=" + headers.containsKey("User-Agent")
+                        + " senderCookie=" + headers.containsKey("Cookie")
+                        + " pageContext=" + !pageUrl.isEmpty()
                         + " mime=" + (media == null ? "" : media.optString("contentType", ""))
                         + " customDataKeys=" + jsonKeys(media == null
                                 ? null : media.optJSONObject("customData")));
@@ -648,7 +651,9 @@ public final class CastServer {
                         + " type=" + customMessage.optString("type", "<none>")
                         + " keys=" + jsonKeys(customMessage)
                         + " page=" + describeMediaUrl(contextPage)
-                        + " headerNames=" + contextHeaders.keySet());
+                        + " headerNames=" + contextHeaders.keySet()
+                    + " senderUA=" + contextHeaders.containsKey("User-Agent")
+                    + " senderCookie=" + contextHeaders.containsKey("Cookie"));
                 return replies;
             }
 
