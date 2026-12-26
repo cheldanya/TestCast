@@ -67,7 +67,8 @@ public class CastMediaControllerTest {
     public void disconnectingTheSenderThatStartedPlaybackStopsTheSession() throws Exception {
         FakePlayback player = new FakePlayback();
         CastMediaController controller = new CastMediaController(player);
-        CastSessionRouter router = new CastSessionRouter(controller);
+        int[] closeRequests = {0};
+        CastSessionRouter router = new CastSessionRouter(controller, () -> closeRequests[0]++);
         JSONObject media = new JSONObject()
                 .put("contentId", "https://media.example/video.mp4");
         String load = new JSONObject().put("type", "LOAD")
@@ -85,6 +86,7 @@ public class CastMediaControllerTest {
 
         assertFalse(controller.isActive());
         assertFalse(player.playing);
+        assertEquals(1, closeRequests[0]);
     }
 
     @Test
