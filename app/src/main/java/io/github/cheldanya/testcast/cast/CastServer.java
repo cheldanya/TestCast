@@ -47,11 +47,12 @@ public final class CastServer {
     private static final String RECEIVER = "urn:x-cast:com.google.cast.receiver";
     private static final String DISCOVERY = "urn:x-cast:com.google.cast.receiver.discovery";
     private static final String MEDIA = "urn:x-cast:com.google.cast.media";
+    private static final String CONNECT_SDK = "urn:x-cast:com.connectsdk";
     private static final String YOUTUBE_MDX = "urn:x-cast:com.google.youtube.mdx";
     private static final String DEFAULT_MEDIA_RECEIVER = "CC1AD845";
     private static final Set<String> YOUTUBE_APP_IDS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("YouTube", "233637DE", "2DB7CC49", "D6EE3348",
-                    "0354A290", "07A4434E", "CFE7FEDA")));
+                    "0354A290", "CFE7FEDA")));
 
     private final Context context;
     private final CastSessionRouter sessionRouter;
@@ -584,6 +585,14 @@ public final class CastServer {
                 return replies;
             }
 
+            if (CONNECT_SDK.equals(namespace)) {
+                JSONObject customMessage = parseJson(payload);
+                Log.i(TAG, "ConnectSDK channel message sender=" + sender
+                        + " type=" + customMessage.optString("type", "<none>")
+                        + " keys=" + jsonKeys(customMessage));
+                return replies;
+            }
+
             if (YOUTUBE_MDX.equals(namespace)) {
                 String type = request.optString("type");
                 if ("getMdxSessionStatus".equalsIgnoreCase(type)
@@ -601,6 +610,7 @@ public final class CastServer {
                     && !SYSTEM.equals(namespace)
                     && !DISCOVERY.equals(namespace)
                     && !MEDIA.equals(namespace)
+                    && !CONNECT_SDK.equals(namespace)
                     && !YOUTUBE_MDX.equals(namespace)) {
                 ApplicationSession current = application;
                 Log.w(TAG, "Unhandled app namespace=" + namespace
@@ -735,8 +745,8 @@ public final class CastServer {
                         .put("manufacturer", "TestCast Project")
                         .put("modelName", "Android TV")
                         .put("productName", "TestCast")
-                        .put("version", "0.4.0-alpha13")
-                        .put("buildVersion", "0.4.0-alpha13")
+                        .put("version", "0.9.0")
+                        .put("buildVersion", "0.9.0")
                         .put("capabilities", new JSONArray().put("video_out").put("audio_out"))
                         .put("connectionType", "wifi")
                         .put("ssdpUdn", "uuid:" + deviceId));
@@ -773,6 +783,19 @@ public final class CastServer {
         if ("674A0243".equalsIgnoreCase(appId)) return "Screen Mirroring";
         // Unknown IDs use the original receiver's generic CrKey fallback.
         return "CrKey";
+    }
+
+    private static String jsonKeys(JSONObject value) {
+        JSONArray names = value == null ? null : value.names();
+        if (names == null || names.length() == 0) return "[]";
+        StringBuilder result = new StringBuilder("[");
+        int count = Math.min(names.length(), 16);
+        for (int i = 0; i < count; i++) {
+            if (i > 0) result.append(",");
+            result.append(names.optString(i));
+        }
+        if (names.length() > count) result.append(",…");
+        return result.append("]").toString();
     }
 
     private static JSONObject parseJson(String value) {
