@@ -704,7 +704,8 @@ public final class CastServer {
             JSONArray namespaces = new JSONArray()
                     .put(new JSONObject().put("name", CONNECTION))
                     .put(new JSONObject().put("name", HEARTBEAT))
-                    .put(new JSONObject().put("name", MEDIA));
+                    .put(new JSONObject().put("name", MEDIA))
+                    .put(new JSONObject().put("name", CONNECT_SDK));
             if (isYouTubeAppId(current.appId)) {
                 namespaces.put(new JSONObject().put("name", YOUTUBE_MDX));
             }
