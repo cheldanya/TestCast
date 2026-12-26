@@ -34,6 +34,7 @@ import io.github.cheldanya.testcast.runtime.ReceiverService;
 
 /** Full-screen Cast playback surface; the foreground service owns the player. */
 public final class CastPlaybackActivity extends Activity {
+    private static volatile CastPlaybackActivity current;
     private PlayerView playerView;
     private ReceiverService receiverService;
     private Player attachedPlayer;
@@ -125,6 +126,7 @@ public final class CastPlaybackActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        current = this;
         Window window = getWindow();
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -180,6 +182,12 @@ public final class CastPlaybackActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if(playerView!=null)playerView.requestFocus();
+    }
+
+    /** Called by the receiver when the phone ends or drops the Cast session. */
+    public static void closeCurrentFromReceiver() {
+        CastPlaybackActivity activity = current;
+        if (activity != null) activity.closePlaybackTask();
     }
 
     /**
@@ -313,5 +321,11 @@ public final class CastPlaybackActivity extends Activity {
         watchdog.removeCallbacks(playbackWatchdog);
         if(attachedPlayer!=null){attachedPlayer.removeListener(playbackListener);attachedPlayer=null;}
         if(playerView!=null)playerView.setPlayer(null);
+    }
+
+    @Override protected void onDestroy() {
+        if (current == this) current = null;
+        watchdog.removeCallbacks(playbackWatchdog);
+        super.onDestroy();
     }
 }
