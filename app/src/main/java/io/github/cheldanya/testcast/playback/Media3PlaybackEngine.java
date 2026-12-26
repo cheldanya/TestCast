@@ -138,20 +138,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
                 .addInterceptor(chain -> {
-                    Request original = chain.request();
-                    Request.Builder requestBuilder = original.newBuilder();
-                    Map<String, String> headers = playbackHeaders;
-                    boolean sameOriginHost = playbackOriginHost.isEmpty()
-                            || playbackOriginHost.equalsIgnoreCase(original.url().host());
-                    for (Map.Entry<String, String> header : headers.entrySet()) {
-                        String name = header.getKey();
-                        boolean sensitive = "Cookie".equalsIgnoreCase(name)
-                                || "Authorization".equalsIgnoreCase(name);
-                        if (!sensitive || sameOriginHost) {
-                            requestBuilder.header(name, header.getValue());
-                        }
-                    }
-                    Request request = requestBuilder.build();
+                    Request request = chain.request();
                     String referer = WebMediaResolver.safeReferer(
                             playbackReferer, request.url().toString());
                     if (!referer.isEmpty() && request.header("Referer") == null) {
@@ -169,6 +156,21 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
                             + " server=" + response.header("Server")
                             + " bodyBytes=" + bodyBytes);
                     return response;
+                })
+                .addNetworkInterceptor(chain -> {
+                    Request original = chain.request();
+                    Request.Builder requestBuilder = original.newBuilder();
+                    boolean sameOriginHost = playbackOriginHost.isEmpty()
+                            || playbackOriginHost.equalsIgnoreCase(original.url().host());
+                    for (Map.Entry<String, String> header : playbackHeaders.entrySet()) {
+                        String name = header.getKey();
+                        boolean sensitive = "Cookie".equalsIgnoreCase(name)
+                                || "Authorization".equalsIgnoreCase(name);
+                        if (!sensitive || sameOriginHost) {
+                            requestBuilder.header(name, header.getValue());
+                        }
+                    }
+                    return chain.proceed(requestBuilder.build());
                 })
                 .build();
         OkHttpDataSource.Factory httpFactory = new OkHttpDataSource.Factory(httpClient)
@@ -310,7 +312,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         Log.i(TAG, "LOAD handler=" + handler
                 + " uri=" + uri.getScheme() + "://" + uri.getHost()
                 + " declaredMime=" + String.valueOf(mimeType)
-                + " startMs=" + startPositionMs + " autoplay=" + autoplay);
+                + " startMs=" + startPositionMs + " autoplay=" + autoplay
+                + " customHeaderNames=" + playbackHeaders.keySet());
 
         if (handler == MediaUrl.Handler.WEB_PAGE || handler == MediaUrl.Handler.UNKNOWN) {
             // Resolve extensionless URLs and static HTML/iframe wrappers away from
