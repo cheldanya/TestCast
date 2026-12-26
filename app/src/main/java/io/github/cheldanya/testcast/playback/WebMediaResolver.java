@@ -83,6 +83,9 @@ final class WebMediaResolver {
                 if (normalizedType.equals("application/dash+xml")) {
                     return new Result(finalUrl, "application/dash+xml", referer);
                 }
+                if (normalizedType.equals("application/vnd.ms-sstr+xml")) {
+                    return new Result(finalUrl, "application/vnd.ms-sstr+xml", referer);
+                }
                 if (normalizedType.startsWith("video/")
                         || normalizedType.startsWith("audio/")) {
                     return new Result(finalUrl, contentType, referer);
@@ -155,6 +158,7 @@ final class WebMediaResolver {
             MediaUrl.Handler kind = MediaUrl.handler(resolved, "");
             boolean recognizedMedia = kind == MediaUrl.Handler.HLS
                     || kind == MediaUrl.Handler.DASH
+                    || kind == MediaUrl.Handler.SMOOTH_STREAMING
                     || kind == MediaUrl.Handler.VIDEO
                     || kind == MediaUrl.Handler.AUDIO;
 
