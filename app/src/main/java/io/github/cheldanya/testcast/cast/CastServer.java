@@ -639,7 +639,7 @@ public final class CastServer {
                 + " appOwner=" + ownsApplication + " mediaOwner=" + ownsPlayback
                 + " hasSession=" + hasSession + " accepted=" + accepted);
         if (!accepted) return false;
-        if (ownsApplication || (authoritativeReceiverStop && current != null)) application = null;
+        if (ownsApplication || ownsPlayback || (authoritativeReceiverStop && current != null)) application = null;
         sessionRouter.closeSession();
         return true;
     }
