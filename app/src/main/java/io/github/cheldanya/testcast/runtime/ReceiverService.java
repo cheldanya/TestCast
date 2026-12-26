@@ -82,7 +82,7 @@ public final class ReceiverService extends Service {
         registerNetworkMonitor();
         playback = new Media3PlaybackEngine(getApplicationContext());
         mediaController = new CastMediaController(playback);
-        sessionRouter = new CastSessionRouter(mediaController);
+        sessionRouter = new CastSessionRouter(mediaController, this::closeCastPlaybackSurface);
         playback.setListener((state, error) -> {
             CastServer server = castServer;
             if (server != null) server.onPlaybackChanged(state, error);
@@ -149,6 +149,10 @@ public final class ReceiverService extends Service {
     public CastMediaController getMediaController() { return mediaController; }
     public CastSessionRouter getSessionRouter() { return sessionRouter; }
     public synchronized String getRuntimeStatus() { return runtimeMessage; }
+
+    private void closeCastPlaybackSurface() {
+        networkHandler.post(CastPlaybackActivity::closeCurrentFromReceiver);
+    }
 
     /** Stops playback when the viewer closes the full-screen video surface. */
     public synchronized void stopPlaybackFromUi() {
