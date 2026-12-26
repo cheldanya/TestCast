@@ -40,6 +40,27 @@ public final class WebMediaResolverTest {
     }
 
     @Test
+    public void resolveSendsInitialSenderRefererAndUserAgent() throws Exception {
+        MockWebServer server = new MockWebServer();
+        try {
+            server.start();
+            server.enqueue(new MockResponse()
+                    .addHeader("Content-Type", "application/vnd.apple.mpegurl")
+                    .setBody("#EXTM3U\\n"));
+            String page = server.url("/watch?session=secret").toString();
+            String stream = server.url("/master.m3u8").toString();
+
+            WebMediaResolver.resolve(new OkHttpClient(), stream, "Sender-UA", page);
+
+            RecordedRequest request = server.takeRequest();
+            assertEquals("Sender-UA", request.getHeader("User-Agent"));
+            assertEquals(page, request.getHeader("Referer"));
+        } finally {
+            server.shutdown();
+        }
+    }
+
+    @Test
     public void resolveReducesCrossOriginRefererToOriginOnly() throws Exception {
         MockWebServer pageServer = new MockWebServer();
         MockWebServer mediaServer = new MockWebServer();

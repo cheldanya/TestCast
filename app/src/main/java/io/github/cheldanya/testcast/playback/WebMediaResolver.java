@@ -56,8 +56,13 @@ final class WebMediaResolver {
 
     static Result resolve(OkHttpClient client, String startUrl, String userAgent)
             throws IOException {
+        return resolve(client, startUrl, userAgent, "");
+    }
+
+    static Result resolve(OkHttpClient client, String startUrl, String userAgent,
+                          String initialReferer) throws IOException {
         URI current = httpUri(startUrl);
-        String referer = "";
+        String referer = safeReferer(initialReferer, current.toString());
         Set<String> visited = new LinkedHashSet<>();
 
         for (int depth = 0; depth <= MAX_IFRAME_DEPTH; depth++) {
