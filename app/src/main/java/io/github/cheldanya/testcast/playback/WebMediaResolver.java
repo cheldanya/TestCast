@@ -61,7 +61,7 @@ final class WebMediaResolver {
                     .url(requestUrl)
                     .get()
                     .header("User-Agent", userAgent == null ? "TestCast" : userAgent)
-                    .header("Accept", "text/html,video/*,audio/*,application/vnd.apple.mpegurl,"
+                    .header("Accept", "text/html,video/*,audio/*,application/x-mpegURL,"
                             + "application/dash+xml,*/*;q=0.8")
                     .header("Range", "bytes=0-" + (MAX_HTML_BYTES - 1));
             if (!referer.isEmpty()) request.header("Referer", referer);
@@ -78,7 +78,7 @@ final class WebMediaResolver {
 
                 if (MediaUrl.isHlsMime(normalizedType)
                         || MediaUrl.handler(finalUrl, contentType) == MediaUrl.Handler.HLS) {
-                    return new Result(finalUrl, "application/vnd.apple.mpegurl",
+                    return new Result(finalUrl, "application/x-mpegURL",
                             safeReferer(referer, finalUrl));
                 }
                 if (normalizedType.equals("application/dash+xml")) {
@@ -98,7 +98,7 @@ final class WebMediaResolver {
                 String body = response.body() == null ? ""
                         : response.peekBody(MAX_HTML_BYTES).string();
                 if (body.trim().startsWith("#EXTM3U")) {
-                    return new Result(finalUrl, "application/vnd.apple.mpegurl",
+                    return new Result(finalUrl, "application/x-mpegURL",
                             safeReferer(referer, finalUrl));
                 }
                 if (looksLikeDash(body)) {
