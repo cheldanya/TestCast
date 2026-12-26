@@ -64,6 +64,51 @@ public class CastMediaControllerTest {
     }
 
     @Test
+    public void disconnectingTheSenderThatStartedPlaybackStopsTheSession() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        CastSessionRouter router = new CastSessionRouter(controller);
+        JSONObject media = new JSONObject()
+                .put("contentId", "https://media.example/video.mp4");
+        String load = new JSONObject().put("type", "LOAD")
+                .put("requestId", 42).put("autoplay", true).put("media", media).toString();
+        router.onEnvelope(new JSONObject().put("namespace", CastMediaController.MEDIA_NAMESPACE)
+                .put("senderId", "phone-a").put("data", load).toString());
+
+        assertTrue(controller.isActive());
+        assertTrue(player.playing);
+
+        String disconnected = new JSONObject().put("type", "senderdisconnected")
+                .put("senderId", "phone-a").toString();
+        router.onEnvelope(new JSONObject().put("namespace", CastSessionRouter.SYSTEM_NAMESPACE)
+                .put("data", disconnected).toString());
+
+        assertFalse(controller.isActive());
+        assertFalse(player.playing);
+    }
+
+    @Test
+    public void disconnectingAnUnrelatedSenderDoesNotStopPlayback() throws Exception {
+        FakePlayback player = new FakePlayback();
+        CastMediaController controller = new CastMediaController(player);
+        CastSessionRouter router = new CastSessionRouter(controller);
+        JSONObject media = new JSONObject()
+                .put("contentId", "https://media.example/video.mp4");
+        String load = new JSONObject().put("type", "LOAD")
+                .put("requestId", 43).put("autoplay", true).put("media", media).toString();
+        router.onEnvelope(new JSONObject().put("namespace", CastMediaController.MEDIA_NAMESPACE)
+                .put("senderId", "phone-a").put("data", load).toString());
+
+        String disconnected = new JSONObject().put("type", "senderdisconnected")
+                .put("senderId", "phone-b").toString();
+        router.onEnvelope(new JSONObject().put("namespace", CastSessionRouter.SYSTEM_NAMESPACE)
+                .put("data", disconnected).toString());
+
+        assertTrue(controller.isActive());
+        assertTrue(player.playing);
+    }
+
+    @Test
     public void seekIsClampedToKnownDuration() throws Exception {
         FakePlayback player = new FakePlayback();
         player.durationMs = 60_000L;
