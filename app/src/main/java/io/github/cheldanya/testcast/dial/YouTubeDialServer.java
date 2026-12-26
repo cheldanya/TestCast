@@ -178,7 +178,8 @@ public final class YouTubeDialServer {
             OutputStream output = client.getOutputStream();
             HttpRequest request = readRequest(input);
             if (request == null) return;
-            String host = request.headers.getOrDefault("host", localIp() + ":" + HTTP_PORT);
+            String host = request.headers.get("host");
+            if (host == null || host.trim().isEmpty()) host = localIp() + ":" + HTTP_PORT;
             String base = "http://" + host + "/";
 
             if ("OPTIONS".equals(request.method)) {
@@ -303,11 +304,9 @@ public final class YouTubeDialServer {
             StringBuilder encoded = new StringBuilder();
             for (Map.Entry<String, String> entry : values.entrySet()) {
                 if (encoded.length() > 0) encoded.append('&');
-                encoded.append(java.net.URLEncoder.encode(entry.getKey(),
-                        StandardCharsets.UTF_8));
+                encoded.append(urlEncode(entry.getKey()));
                 encoded.append('=');
-                encoded.append(java.net.URLEncoder.encode(entry.getValue(),
-                        StandardCharsets.UTF_8));
+                encoded.append(urlEncode(entry.getValue()));
             }
             body = encoded.toString();
         }
@@ -337,14 +336,21 @@ public final class YouTubeDialServer {
             return stripLeadingSeparators(result);
         }
         if (result.startsWith("http://") || result.startsWith("https://")) {
-            return "additionalDataUrl=" + java.net.URLEncoder.encode(result,
-                    StandardCharsets.UTF_8);
+            return "additionalDataUrl=" + urlEncode(result);
         }
         if (result.matches("^[A-Za-z][A-Za-z0-9_.-]*=.*")) {
             return result;
         }
-        return "additionalDataUrl=" + java.net.URLEncoder.encode(result,
-                StandardCharsets.UTF_8);
+        return "additionalDataUrl=" + urlEncode(result);
+    }
+
+    /** URL-encode using the API-1 overload; UTF-8 is guaranteed by Android. */
+    private static String urlEncode(String value) {
+        try {
+            return java.net.URLEncoder.encode(value, StandardCharsets.UTF_8.name());
+        } catch (java.io.UnsupportedEncodingException impossible) {
+            throw new IllegalStateException("UTF-8 is not available", impossible);
+        }
     }
 
     private static String removeAdditionalDataParameter(String payload) {
