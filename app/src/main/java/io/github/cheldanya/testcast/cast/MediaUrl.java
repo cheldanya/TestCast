@@ -56,7 +56,6 @@ public final class MediaUrl {
                 || mime.equals("application/mpegurl")
                 || mime.equals("audio/mpegurl")
                 || mime.equals("audio/x-mpegurl")
-                || mime.equals("application/x-mpegURL".toLowerCase(Locale.US))
                 || mime.equals("application/m3u8")
                 || mime.equals("audio/m3u8");
     }
