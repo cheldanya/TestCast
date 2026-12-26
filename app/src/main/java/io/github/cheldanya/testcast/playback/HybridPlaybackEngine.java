@@ -25,6 +25,11 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     private boolean muted;
     private float playbackRate = 1.0f;
     private volatile Map<String, String> requestHeaders = Collections.emptyMap();
+    private volatile String lastRequestedUrl = "";
+    private volatile String lastMimeType = "";
+    private volatile long lastStartPositionMs;
+    private volatile boolean lastAutoplay = true;
+    private volatile boolean browserFallbackAttempted;
 
     public HybridPlaybackEngine(PlaybackEngine media3, PlaybackEngine browser) {
         if (media3 == null || browser == null) {
@@ -41,8 +46,20 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
     }
 
     private void forward(PlaybackEngine source, State state, String error) {
+        if (source == media3 && state == State.ERROR && active == media3
+                && !browserFallbackAttempted && isHttpUrl(lastRequestedUrl)) {
+            browserFallbackAttempted = true;
+            loadBrowserFallback(lastRequestedUrl, lastStartPositionMs, lastAutoplay);
+            return;
+        }
         Listener current = listener;
         if (source == active && current != null) current.onStateChanged(state, error);
+    }
+
+    private static boolean isHttpUrl(String value) {
+        if (value == null) return false;
+        String normalized = value.trim().toLowerCase(java.util.Locale.US);
+        return normalized.startsWith("http://") || normalized.startsWith("https://");
     }
 
     public PlaybackEngine getActiveBackend() { return active; }
@@ -95,6 +112,11 @@ public final class HybridPlaybackEngine implements PlaybackEngine {
                                Map<String, String> requestHeaders) {
         this.requestHeaders = requestHeaders == null || requestHeaders.isEmpty()
                 ? Collections.emptyMap() : requestHeaders;
+        lastRequestedUrl = url == null ? "" : url;
+        lastMimeType = mimeType == null ? "" : mimeType;
+        lastStartPositionMs = Math.max(0L, startPositionMs);
+        lastAutoplay = autoplay;
+        browserFallbackAttempted = false;
         PlaybackEngine target = MediaUrl.handler(url, mimeType) == MediaUrl.Handler.WEB_PAGE
                 ? browser : media3;
         activate(target);
