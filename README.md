@@ -4,7 +4,7 @@
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
-## Current implementation (0.6.7)
+## Current implementation (0.6.8)
 
 | Component | Current implementation |
 |---|---|
@@ -21,6 +21,12 @@ TestCast is an independent Android TV implementation with a Media3 playback engi
 | UI | Material 3 Android TV dashboard, editable SVG branding masters and scalable native VectorDrawable Leanback banner / launcher icon |
 
 No other network protocol families or general media-browser roles are part of the project.
+
+## 0.6.8
+
+- Expanded static HTML media extraction to handle unquoted URLs, `data-src`, `data-file`, `data-hls`, `data-video`, and `srcset` video candidates.
+- Preserve declared source MIME types for extensionless video URLs so Media3 receives a useful format hint instead of relying only on container sniffing.
+- Added regression tests for unquoted attributes, `srcset`, and extensionless typed sources; JavaScript-only players, MSE/blob URLs and DRM remain outside the static resolver and require a browser playback backend.
 
 ## 0.6.7
 
