@@ -72,6 +72,7 @@ public final class WebViewPlaybackEngine implements PlaybackEngine {
     private volatile long durationMs = -1L;
     private volatile boolean playing;
     private volatile String requestedUrl = "";
+    private volatile Map<String, String> requestHeaders = Collections.emptyMap();
     private volatile boolean autoplay;
     private volatile long pendingStartMs;
     private volatile boolean pageLoaded;
