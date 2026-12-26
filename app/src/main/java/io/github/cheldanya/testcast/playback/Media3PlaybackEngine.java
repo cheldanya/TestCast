@@ -136,7 +136,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         this.httpClient = new OkHttpClient.Builder()
                 .proxySelector(proxySelector)
                 .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
                 .addInterceptor(chain -> {
                     Request request = chain.request();
                     String referer = WebMediaResolver.safeReferer(
