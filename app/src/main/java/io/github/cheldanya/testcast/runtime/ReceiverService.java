@@ -38,6 +38,7 @@ public final class ReceiverService extends Service {
     public static final String ACTION_STOP = "io.github.cheldanya.testcast.action.STOP";
     public static final String ACTION_SET_CAST = "io.github.cheldanya.testcast.action.SET_CAST";
     public static final String ACTION_SET_DIAL = "io.github.cheldanya.testcast.action.SET_DIAL";
+    public static final String ACTION_SET_RECEIVERS = "io.github.cheldanya.testcast.action.SET_RECEIVERS";
     public static final String EXTRA_ENABLED = "enabled";
 
     private static final String CHANNEL_ID = "testcast_runtime";
@@ -102,7 +103,11 @@ public final class ReceiverService extends Service {
             return START_NOT_STICKY;
         }
 
-        if (ACTION_SET_CAST.equals(action)) {
+        if (ACTION_SET_RECEIVERS.equals(action)) {
+            boolean enabled = intent.getBooleanExtra(EXTRA_ENABLED, false);
+            settings.setCastEnabled(enabled);
+            settings.setDialEnabled(enabled);
+        } else if (ACTION_SET_CAST.equals(action)) {
             settings.setCastEnabled(intent.getBooleanExtra(EXTRA_ENABLED, false));
         } else if (ACTION_SET_DIAL.equals(action)) {
             settings.setDialEnabled(intent.getBooleanExtra(EXTRA_ENABLED, false));
@@ -150,6 +155,15 @@ public final class ReceiverService extends Service {
         if (sessionRouter != null) sessionRouter.closeSession();
         if (playback != null) playback.stop();
         refreshRuntimeMessage();
+    }
+
+    /** Enables or disables Cast V2 and YouTube DIAL as one user-facing receiver. */
+    public synchronized void setReceiversEnabled(boolean enabled) {
+        settings.setCastEnabled(enabled);
+        settings.setDialEnabled(enabled);
+        if (enabled) enterForeground();
+        applyConfiguration();
+        if (!runtimeStarted) stopSelf();
     }
 
     /** Updates Cast only; YouTube DIAL is not restarted or interrupted. */
