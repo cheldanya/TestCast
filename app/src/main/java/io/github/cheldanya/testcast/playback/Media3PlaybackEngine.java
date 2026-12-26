@@ -364,6 +364,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
         try {
             runOnPlayerThread(() -> {
                 if (generation != loadGeneration.get()) return null;
+                cachedPositionMs = Math.max(0L, startPositionMs);
+                cachedDurationMs = -1L;
                 player.setMediaItem(item.build(), Math.max(0L, startPositionMs));
                 player.setPlayWhenReady(autoplay);
                 player.prepare();
@@ -409,6 +411,8 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
     @Override
     public void stop() {
         loadGeneration.incrementAndGet();
+        cachedPositionMs = 0L;
+        cachedDurationMs = -1L;
         playbackReferer = "";
         runOnPlayerThread(() -> {
             player.stop();
@@ -420,6 +424,7 @@ public final class Media3PlaybackEngine implements PlaybackEngine {
 
     @Override
     public void seekTo(long positionMs) {
+        cachedPositionMs = Math.max(0L, positionMs);
         runOnPlayerThread(() -> {
             player.seekTo(Math.max(0L, positionMs));
             return null;
