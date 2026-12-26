@@ -1,8 +1,8 @@
 <resources>
     <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#9E7930</item>
+        <item name="colorPrimary">#367EDC</item>
         <item name="colorOnPrimary">#FFFFFF</item>
-        <item name="colorSecondary">#B18A49</item>
+        <item name="colorSecondary">#6958CF</item>
         <item name="colorOnSecondary">#FFFFFF</item>
         <item name="colorSurface">#141B22</item>
         <item name="colorOnSurface">#FFFFFF</item>
@@ -11,7 +11,7 @@
         <item name="android:textColorSecondary">#C7D1DC</item>
         <item name="android:textColorHint">#A6B5C6</item>
         <item name="android:editTextColor">#FFFFFF</item>
-        <item name="android:colorAccent">#B18A49</item>
+        <item name="android:colorAccent">#4E9DFA</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
