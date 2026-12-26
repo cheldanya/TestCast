@@ -481,7 +481,7 @@ public final class CastServer {
                     && !CONNECTION.equals(namespace)
                     && ("STOP".equals(commandType) || "CLOSE".equals(commandType))) {
                 boolean accepted = stopSessionForSender(sender, request.optString("sessionId", ""),
-                        "other-namespace-" + commandType);
+                        "other-namespace-" + commandType, false);
                 Log.i(TAG, "Sender " + commandType + " on namespace=" + namespace
                         + " sender=" + sender + " accepted=" + accepted);
                 return replies;
@@ -540,7 +540,7 @@ public final class CastServer {
                 } else if (RECEIVER.equals(namespace)
                         && ("STOP".equals(type) || "CLOSE".equals(type))) {
                     String sessionId = request.optString("sessionId", "");
-                    boolean accepted = stopSessionForSender(sender, sessionId, "receiver-" + type);
+                    boolean accepted = stopSessionForSender(sender, sessionId, "receiver-" + type, true);
                     Log.i(TAG, "Receiver " + type + " sender=" + sender
                             + " sessionId=" + sessionId + " accepted=" + accepted);
                     replies.add(receiverStatus(sender, requestId));
@@ -623,18 +623,23 @@ public final class CastServer {
      * Treats an explicit sender stop or transport close as authoritative only
      * when it belongs to the app launcher or the sender that loaded the active media.
      */
-    private boolean stopSessionForSender(String sender, String sessionId, String reason) {
+    private boolean stopSessionForSender(String sender, String sessionId, String reason,
+                                         boolean authoritativeReceiverStop) {
         ApplicationSession current = application;
         boolean ownsApplication = current != null
                 && (sender.equals(current.launchingSenderId)
                 || (!sessionId.isEmpty() && current.sessionId.equals(sessionId)));
         boolean ownsPlayback = sessionRouter.isActiveSessionSender(sender);
-        boolean accepted = ownsApplication || ownsPlayback;
+        boolean hasSession = current != null || sessionRouter.isSessionActive();
+        // Receiver-level STOP is the user's explicit "stop casting" command. Some
+        // senders issue it from a control channel whose sourceId differs from LAUNCH/LOAD.
+        boolean accepted = ownsApplication || ownsPlayback
+                || (authoritativeReceiverStop && hasSession);
         Log.i(TAG, "Cast stop request reason=" + reason + " sender=" + sender
                 + " appOwner=" + ownsApplication + " mediaOwner=" + ownsPlayback
-                + " accepted=" + accepted);
+                + " hasSession=" + hasSession + " accepted=" + accepted);
         if (!accepted) return false;
-        if (ownsApplication) application = null;
+        if (ownsApplication || (authoritativeReceiverStop && current != null)) application = null;
         sessionRouter.closeSession();
         return true;
     }
