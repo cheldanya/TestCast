@@ -619,8 +619,12 @@ public final class CastServer {
                 if ("LOAD".equals(mediaRequest.optString("type", ""))) {
                     JSONObject media = mediaRequest.optJSONObject("media");
                     if (hasPlayableMediaUrl(media)) {
-                        Log.i(TAG, "Cast media LOAD has a playable URL; requesting TV playback surface");
-                        requestPlaybackSurface();
+                        if (!sessionRouter.isSessionActive()) {
+                            Log.i(TAG, "Cast media LOAD has a playable URL; requesting TV playback surface");
+                            requestPlaybackSurface();
+                        } else {
+                            Log.i(TAG, "Cast media session already active; reusing TV playback surface");
+                        }
                     } else {
                         Log.w(TAG, "Ignoring playback surface request for LOAD without an HTTP(S) URL");
                     }
