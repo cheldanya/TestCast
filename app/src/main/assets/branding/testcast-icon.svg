@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">TestCast</title>
+  <desc id="desc">Minimal display with play symbol and Cast signal arcs.</desc>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M190 112h170c18 0 28 10 28 28v190c0 18-10 28-28 28h-42" stroke="#F4F7FF" stroke-width="22"/>
+    <path d="M240 176l108 70-108 70z" fill="#20C5F4" stroke="none"/>
+    <path d="M76 250c91 0 165 74 165 165M76 320c52 0 95 43 95 95M76 390c14 0 25 11 25 25" stroke="#20C5F4" stroke-width="22"/>
+  </g>
+</svg>
