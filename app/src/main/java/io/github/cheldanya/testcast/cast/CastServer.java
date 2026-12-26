@@ -107,6 +107,7 @@ public final class CastServer {
             String url = MediaUrl.first(candidate);
             if (url == null) continue;
             String value = url.trim();
+            if (MediaUrl.isYouTubePage(value)) return false;
             if (value.regionMatches(true, 0, "https://", 0, 8)
                     || value.regionMatches(true, 0, "http://", 0, 7)) {
                 return true;
