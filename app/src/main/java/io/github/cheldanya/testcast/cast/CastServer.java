@@ -481,7 +481,7 @@ public final class CastServer {
                     && !CONNECTION.equals(namespace)
                     && ("STOP".equals(commandType) || "CLOSE".equals(commandType))) {
                 boolean accepted = stopSessionForSender(sender, request.optString("sessionId", ""),
-                        "other-namespace-" + commandType, false);
+                        "other-namespace-" + commandType, "STOP".equals(commandType));
                 Log.i(TAG, "Sender " + commandType + " on namespace=" + namespace
                         + " sender=" + sender + " accepted=" + accepted);
                 return replies;
@@ -500,7 +500,11 @@ public final class CastServer {
                     Log.i(TAG, "Sender " + type + " ns=" + namespace
                             + " sender=" + sender + " currentConnection=" + currentConnection);
                     if (currentConnection) {
-                        handleSenderTransportClosed(sender, "connection-" + type.toLowerCase(java.util.Locale.US));
+                        if ("STOP".equals(type)) {
+                            stopSessionForSender(sender, "", "connection-STOP", true);
+                        } else {
+                            handleSenderTransportClosed(sender, "connection-close");
+                        }
                     } else {
                         Log.i(TAG, "Ignoring stale sender " + type + " for " + sender);
                     }
