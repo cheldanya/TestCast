@@ -49,24 +49,49 @@ jobs:
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -z "${STORE_B64:-}" ] || [ -z "${STORE_PASSWORD:-}" ] \
-            || [ -z "${KEY_ALIAS:-}" ] || [ -z "${KEY_PASSWORD:-}" ]; then
+          set -euo pipefail
+          umask 077
+          missing=0
+          for value in "$STORE_B64" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
+            if [ -z "$value" ]; then missing=$((missing + 1)); fi
+          done
+          if [ "$missing" -eq 4 ]; then
             echo "configured=false" >> "$GITHUB_OUTPUT"
             echo "::warning::Permanent release signing is not configured; signed main-package APK will be skipped."
             exit 0
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Release signing secrets are incomplete; refusing to fall back to an unsigned release."
+            exit 1
           fi
           echo "::add-mask::$STORE_B64"
           mkdir -p "$RUNNER_TEMP/testcast-signing"
           printf '%s' "$STORE_B64" | base64 --decode > "$RUNNER_TEMP/testcast-signing/release.p12"
           chmod 600 "$RUNNER_TEMP/testcast-signing/release.p12"
-          echo "RELEASE_STORE_FILE=$RUNNER_TEMP/testcast-signing/release.p12" >> "$GITHUB_ENV"
-          echo "RELEASE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          keytool -list -storetype PKCS12 \
+            -keystore "$RUNNER_TEMP/testcast-signing/release.p12" \
+            -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "store_file=$RUNNER_TEMP/testcast-signing/release.p12" >> "$GITHUB_OUTPUT"
           echo "configured=true" >> "$GITHUB_OUTPUT"
       - name: Assemble signed 0.9.0 prerelease (main package)
         if: steps.release_signing.outputs.configured == 'true'
-        run: gradle assembleRelease
+        env:
+          RELEASE_STORE_FILE: ${{ steps.release_signing.outputs.store_file }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+      - name: Verify signed release APK identity
+        if: steps.release_signing.outputs.configured == 'true'
+        run: |
+          apk="app/build/outputs/apk/release/app-release.apk"
+          test -f "$apk"
+          apksigner verify --verbose --print-certs "$apk"
+          cert_sha256="$(apksigner verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test "$cert_sha256" = "6f2a2880ee1fafee952841e0ad5378c86e3c5cf4890f74fc144abceee0e97009"
+          test "$(apkanalyzer manifest application-id "$apk")" = "io.github.cheldanya.testcast"
+          test "$(apkanalyzer manifest version-name "$apk")" = "0.9.0"
+          test "$(apkanalyzer manifest version-code "$apk")" = "91"
       - name: Write release APK SHA-256
         if: steps.release_signing.outputs.configured == 'true'
         run: |

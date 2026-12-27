@@ -35,7 +35,7 @@ No other network protocol families or general media-browser roles are part of th
 - Support full-page browser playback when a Cast LOAD explicitly carries a page URL (for example `customData.pageUrl`) or a valid Referer. If direct media fails, the browser backend opens that page rather than trying to decode the same broken CDN URL. Sender cookies are installed in the WebView cookie jar for the original media host so page-loaded media elements can reuse them.
 - Full-page playback is a receiver-side WebView capability, not Chrome tab mirroring. When a sender transmits only a CDN media URL and no source-page URL or Referer, the original website cannot be reconstructed from the media URL alone.
 - Replace the Leanback banner with a visually distinct `drawable-nodpi/tv_banner_091.xml` and reference the new resource ID from both application and activity metadata, avoiding the duplicated legacy artwork and helping Android TV refresh its cached launcher banner.
-- Set Android version to 0.9.0 (`versionCode` 90). The Release variant keeps the main package ID `io.github.cheldanya.testcast`; Debug remains isolated as `io.github.cheldanya.testcast.preview`.
+- Set Android version to 0.9.0 (`versionCode` 91). The Release variant keeps the main package ID `io.github.cheldanya.testcast`; Debug remains isolated as `io.github.cheldanya.testcast.preview`.
 - Add optional permanent release signing through GitHub Actions secrets. The private keystore must be backed up offline and must never be committed to the repository.
 
 ## 0.7.8
