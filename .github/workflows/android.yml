@@ -47,12 +47,11 @@ jobs:
           STORE_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           umask 077
           missing=0
-          for value in "$STORE_B64" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
+          for value in "$STORE_B64" "$STORE_PASSWORD" "$KEY_ALIAS"; do
             if [ -z "$value" ]; then missing=$((missing + 1)); fi
           done
           if [ "$missing" -eq 4 ]; then
@@ -79,7 +78,6 @@ jobs:
           RELEASE_STORE_FILE: ${{ steps.release_signing.outputs.store_file }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: gradle --no-daemon assembleRelease
       - name: Verify signed release APK identity
         if: steps.release_signing.outputs.configured == 'true'
