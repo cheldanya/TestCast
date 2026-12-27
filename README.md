@@ -1,6 +1,6 @@
 # TestCast
 
-**Open-source Android TV receiver focused on Cast and YouTube DIAL.**
+**Open-source Android TV receiver focused on local-network Cast playback and YouTube DIAL.**
 
 TestCast is an independent Android TV implementation with a Media3 playback engine. Its only network receiver roles are Cast protocol compatibility and the YouTube-specific DIAL discovery/launch path.
 
