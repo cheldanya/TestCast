@@ -81,15 +81,23 @@ jobs:
         run: gradle --no-daemon assembleRelease
       - name: Verify signed release APK identity
         if: steps.release_signing.outputs.configured == 'true'
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: |
+          set -euo pipefail
           apk="app/build/outputs/apk/release/app-release.apk"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apksigner="$tools/apksigner"
+          apkanalyzer="$(find "$ANDROID_HOME/cmdline-tools" -type f -name apkanalyzer -print -quit)"
           test -f "$apk"
-          apksigner verify --verbose --print-certs "$apk"
-          cert_sha256="$(apksigner verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          test -x "$apksigner"
+          test -x "$apkanalyzer"
+          "$apksigner" verify --verbose --print-certs "$apk"
+          cert_sha256="$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print $2; exit}' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
           test "$cert_sha256" = "6f2a2880ee1fafee952841e0ad5378c86e3c5cf4890f74fc144abceee0e97009"
-          test "$(apkanalyzer manifest application-id "$apk")" = "io.github.cheldanya.testcast"
-          test "$(apkanalyzer manifest version-name "$apk")" = "0.9.0"
-          test "$(apkanalyzer manifest version-code "$apk")" = "91"
+          test "$("$apkanalyzer" manifest application-id "$apk")" = "io.github.cheldanya.testcast"
+          test "$("$apkanalyzer" manifest version-name "$apk")" = "0.9.0"
+          test "$("$apkanalyzer" manifest version-code "$apk")" = "91"
       - name: Write release APK SHA-256
         if: steps.release_signing.outputs.configured == 'true'
         run: |
