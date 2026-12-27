@@ -5,11 +5,9 @@ plugins {
 val releaseStoreFilePath = System.getenv("RELEASE_STORE_FILE")
 val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")
 val releaseKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
-val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
 val releaseSigningConfigured = !releaseStoreFilePath.isNullOrBlank()
         && !releaseStorePassword.isNullOrBlank()
         && !releaseKeyAlias.isNullOrBlank()
-        && !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "io.github.cheldanya.testcast"
@@ -31,7 +29,8 @@ android {
                 storeType = "PKCS12"
                 storePassword = releaseStorePassword
                 keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
+                // PKCS12 key entries use the same password as the keystore.
+                keyPassword = releaseStorePassword
             }
         }
     }
